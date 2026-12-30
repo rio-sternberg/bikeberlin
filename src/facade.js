@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { attribute, color, float, fract, floor, mix, mx_fractal_noise_float, normalView, positionWorld, sin, smoothstep, step, texture, uv, vec2, vec3, bumpMap } from 'three/tsl';
+import { attribute, color, float, fract, floor, mix, mx_fractal_noise_float, normalMap, normalGeometry, positionWorld, sin, smoothstep, step, texture, uv, vec2, vec3, bumpMap } from 'three/tsl';
 import { newell, v3 } from './geo.js';
+import { tex } from './tex.js';
 
 export const hash = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); h ^= h >>> 15; return (Math.imul(h, 2246822519) >>> 0) / 4294967296; };
 export function rng(seed) { let a = hash(seed) * 4294967296 | 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -186,8 +187,10 @@ export function buildHouses(world, ground, scene) {
   const vc = attribute('color', 'vec3'), wp = positionWorld, noise = (s, o = 4) => mx_fractal_noise_float(wp.mul(s), o);
   const wallMat = new THREE.MeshStandardNodeMaterial({ roughness: .93, side: THREE.DoubleSide });
   const streak = mx_fractal_noise_float(vec3(wp.x.mul(1.7), wp.y.mul(.16), wp.z.mul(1.7)), 4);
-  wallMat.colorNode = vc.mul(float(.96).add(noise(.35).mul(.16)).add(noise(3).mul(.07)).add(streak.mul(.13)).add(noise(42, 2).mul(.06)));
-  wallMat.normalNode = bumpMap(noise(38, 3).mul(.006).add(noise(6, 2).mul(.008)));
+  const wuv = vec2(wp.x.mul(normalGeometry.z).sub(wp.z.mul(normalGeometry.x)), wp.y);
+  const grain = texture(tex('render_c'), wuv.div(2.7)).r.mul(.6).add(texture(tex('plaster_c'), wuv.div(1.3)).r.mul(.4));
+  wallMat.colorNode = vc.mul(grain.mul(1.15)).mul(float(.94).add(noise(.35).mul(.2)).add(streak.mul(.22)).add(noise(2.2).mul(.08)));
+  wallMat.normalNode = normalMap(texture(tex('render_n'), wuv.div(2.7)).mul(.6).add(texture(tex('plaster_n'), wuv.div(1.3)).mul(.4)), vec2(.9));
   const trimMat = new THREE.MeshStandardNodeMaterial({ roughness: .85, side: THREE.DoubleSide }); trimMat.colorNode = vc.mul(float(.95).add(noise(1.2).mul(.16)).add(noise(20, 2).mul(.05)));
   const roofMat = new THREE.MeshStandardNodeMaterial({ roughness: .8, side: THREE.DoubleSide });
   const t = uv().mul(vec2(4.2, 3)), row = floor(t.y), tile = fract(vec2(t.x.add(row.mul(.5)), t.y));
@@ -199,16 +202,28 @@ export function buildHouses(world, ground, scene) {
   const room = mix(color('#0f1214'), color('#3a3128'), smoothstep(.0, 1, gu.y).mul(h2)), shop = step(1500, id);
   const shelf = step(.24, fract(gu.y.mul(4.4))).mul(step(.3, mx_fractal_noise_float(vec2(gu.x.mul(26).add(id), floor(gu.y.mul(4.4)).mul(7)), 2).add(.5)));
   const home = mix(mix(room, color('#cfc8b8'), curtain), color('#b9b3a6'), blind), store = mix(color('#1d1a16'), color('#8a7150'), shelf.mul(.55).add(smoothstep(.6, 1, gu.y).mul(.4)));
-  glassMat.colorNode = mix(home, store, shop).mul(.62);
+  glassMat.colorNode = mix(home, store, shop).mul(.5);
   const woodMat = new THREE.MeshStandardNodeMaterial({ roughness: .5, side: THREE.DoubleSide }); woodMat.colorNode = vc.mul(float(.93).add(noise(5).mul(.16)));
   const signMat = new THREE.MeshStandardNodeMaterial({ roughness: .45, map: signAtlas() });
 
-  const add = (s, m) => { const o = new THREE.Mesh(s.geometry(), m); o.castShadow = o.receiveShadow = true; scene.add(o); };
-  add(wall, wallMat); add(trim, trimMat); add(roof, roofMat); add(glass, glassMat); add(wood, woodMat); add(sign, signMat);
+  // Split everything into blocks, so what is behind you or far away costs nothing.
+  const CH = 70, blocks = [], ck = (x, z) => Math.round(x / CH) + ',' + Math.round(z / CH);
+  const add = (s, m, far = 1e9) => {
+    const by = new Map(), ix = s.i;
+    for (let i = 0; i < ix.length; i += 3) { const k = ck(s.p[ix[i] * 3], s.p[ix[i] * 3 + 2]); by.has(k) || by.set(k, []); by.get(k).push(ix[i], ix[i + 1], ix[i + 2]); }
+    for (const l of by.values()) {
+      const map = new Map(), o = new Quads();
+      for (const v of l) { if (!map.has(v)) { map.set(v, o.p.length / 3); o.p.push(s.p[v * 3], s.p[v * 3 + 1], s.p[v * 3 + 2]); o.n.push(s.n[v * 3], s.n[v * 3 + 1], s.n[v * 3 + 2]); o.u.push(s.u[v * 2], s.u[v * 2 + 1]); o.c.push(s.c[v * 3], s.c[v * 3 + 1], s.c[v * 3 + 2]); } o.i.push(map.get(v)); }
+      const e = new THREE.Mesh(o.geometry(), m); e.castShadow = e.receiveShadow = true; e.geometry.computeBoundingSphere(); scene.add(e); blocks.push([e, e.geometry.boundingSphere, far]);
+    }
+  };
+  add(wall, wallMat); add(trim, trimMat, 260); add(roof, roofMat); add(glass, glassMat); add(wood, woodMat, 220); add(sign, signMat, 260);
   const partMat = new THREE.MeshStandardNodeMaterial({ roughness: .72 }), iron = new THREE.MeshStandardNodeMaterial({ roughness: .45, metalness: .3 });
-  for (const k in inst) if (inst[k].length) {
-    const m = new THREE.InstancedMesh(P[k], k === 'rail' ? iron : partMat, inst[k].length);
-    inst[k].forEach(([x, c], i) => { m.setMatrixAt(i, x); m.setColorAt(i, c); }); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; scene.add(m);
+  const FAR = { frame: 190, sill: 90, surround: 170, flat: 150, gable: 170, slab: 260, rail: 130 };
+  for (const k in inst) {
+    const by = new Map(); for (const e of inst[k]) { const t = e[0].elements, c = ck(t[12], t[14]); by.has(c) || by.set(c, []); by.get(c).push(e); }
+    for (const l of by.values()) { const m = new THREE.InstancedMesh(P[k], k === 'rail' ? iron : partMat, l.length); l.forEach(([x, c], i) => { m.setMatrixAt(i, x); m.setColorAt(i, c); }); m.castShadow = !['frame', 'sill'].includes(k); m.receiveShadow = true; m.computeBoundingSphere(); scene.add(m); blocks.push([m, m.boundingSphere, FAR[k]]); }
   }
-  return { q, stats };
+  const lod = eye => { for (const [m, b, far] of blocks) if (far < 1e8) m.visible = eye.distanceTo(b.center) - b.radius < far; };
+  return { q, stats, lod };
 }

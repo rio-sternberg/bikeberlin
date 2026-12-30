@@ -1,0 +1,151 @@
+import * as THREE from 'three/webgpu';
+import { Discard, Fn, abs, attribute, float, floor, fract, max, min, mix, mx_noise_float, normalMap, positionWorld, sin, smoothstep, step, texture, vec2, vec3, vec4 } from 'three/tsl';
+import { tex } from './tex.js';
+
+export const KERB = .13;
+const S = 700, CELL = .5, N = S / CELL;
+const CARS = ['primary', 'secondary', 'tertiary', 'residential'];
+export const roadWidth = t => {
+  const lanes = +t.lanes || (t.oneway === 'yes' ? 1 : 2), w = +t.width || 0;
+  if (t.highway === 'residential') return Math.max(w, 9.5);
+  return Math.max(w, lanes * 3.2 + (t.oneway === 'yes' ? 2.6 : lanes > 3 ? 1 : 4.4));
+};
+
+export function makeField(world) {
+  const road = new Float32Array(N * N).fill(30), tram = new Float32Array(N * N).fill(30), wall = new Float32Array(N * N).fill(30), bike = new Float32Array(N * N).fill(30);
+  const dirD = new Float32Array(N * N).fill(1e9), dir = new Float32Array(N * N * 4);
+  const seg = (arr, a, b, half, reach, hook) => {
+    const x0 = Math.max(0, Math.floor((Math.min(a[0], b[0]) - reach + S / 2) / CELL)), x1 = Math.min(N - 1, Math.ceil((Math.max(a[0], b[0]) + reach + S / 2) / CELL));
+    const y0 = Math.max(0, Math.floor((Math.min(a[1], b[1]) - reach + S / 2) / CELL)), y1 = Math.min(N - 1, Math.ceil((Math.max(a[1], b[1]) + reach + S / 2) / CELL));
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy || 1e-9;
+    for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) {
+      const x = (i + .5) * CELL - S / 2 - a[0], y = (j + .5) * CELL - S / 2 - a[1], k = Math.max(0, Math.min(1, (x * dx + y * dy) / L));
+      const d = Math.hypot(x - k * dx, y - k * dy) - half, q = j * N + i; if (d < arr[q]) arr[q] = d; hook?.(q, d);
+    }
+  };
+  for (const w of world.ways) {
+    const car = CARS.includes(w.t.highway), rail = w.t.railway === 'tram';
+    if (!car && !rail) continue;
+    const half = car ? roadWidth(w.t) / 2 : 1.65, sett = w.t.surface === 'sett' ? 1 : 0;
+    for (let i = 1; i < w.p.length; i++) {
+      const a = w.p[i - 1], b = w.p[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / l, uy = (b[1] - a[1]) / l;
+      seg(road, a, b, half, half + 14, car ? (q, d) => { if (d < dirD[q]) { dirD[q] = d; dir[q * 4] = ux; dir[q * 4 + 1] = uy; dir[q * 4 + 2] = sett; } } : undefined);
+      if (rail) seg(tram, a, b, 0, 6);
+    }
+  }
+  for (const b of world.bikes) if (/Radweg/i.test(b.t)) for (let i = 1; i < b.p.length; i++) seg(bike, b.p[i - 1], b.p[i], 0, 4);
+  for (const b of world.buildings) for (const [r] of b.walls) {
+    const lo = [...r].sort((p, q) => p[2] - q[2]); for (let i = 1; i < 3 && i < lo.length; i++) if (Math.hypot(lo[0][0] - lo[i][0], lo[0][1] - lo[i][1]) > .1) { seg(wall, lo[0], lo[i], 0, 6); break; }
+  }
+  const at = (arr, x, y) => { const u = Math.max(0, Math.min(N - 1.001, (x + S / 2) / CELL - .5)), v = Math.max(0, Math.min(N - 1.001, (y + S / 2) / CELL - .5)), i = u | 0, j = v | 0, f = u - i, g = v - j; return (arr[j * N + i] * (1 - f) + arr[j * N + i + 1] * f) * (1 - g) + (arr[(j + 1) * N + i] * (1 - f) + arr[(j + 1) * N + i + 1] * f) * g; };
+  return { road, tram, wall, bike, dir, N, S, CELL, roadAt: (x, y) => at(road, x, y), tramAt: (x, y) => at(tram, x, y), dirAt: (x, y) => { const q = Math.max(0, Math.min(N - 1, (y + S / 2) / CELL | 0)) * N + Math.max(0, Math.min(N - 1, (x + S / 2) / CELL | 0)); return [dir[q * 4], dir[q * 4 + 1], dir[q * 4 + 2]]; } };
+}
+
+// Kerb line: the zero contour of the road field, chained into smooth paths.
+function contour(F) {
+  const { road, N, CELL, S } = F, next = new Map(), pt = new Map(), key = (i, j, e) => (j * N + i) * 2 + e;
+  const P = (i, j) => [(i + .5) * CELL - S / 2, (j + .5) * CELL - S / 2];
+  const edge = (i, j, e) => { const k = key(i, j, e); if (!pt.has(k)) { const a = road[j * N + i], b = e ? road[(j + 1) * N + i] : road[j * N + i + 1], t = a / (a - b), p = P(i, j); p[e] += t * CELL; pt.set(k, p); } return k; };
+  const T = { 1: [[3, 0]], 2: [[0, 1]], 3: [[3, 1]], 4: [[1, 2]], 5: [[3, 2], [1, 0]], 6: [[0, 2]], 7: [[3, 2]], 8: [[2, 3]], 9: [[2, 0]], 10: [[0, 3], [2, 1]], 11: [[2, 1]], 12: [[1, 3]], 13: [[1, 0]], 14: [[0, 3]] };
+  for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) {
+    const q = j * N + i, c = (road[q] < 0) | (road[q + 1] < 0) << 1 | (road[q + N + 1] < 0) << 2 | (road[q + N] < 0) << 3;
+    for (const [a, b] of T[c] ?? []) { const E = s => s === 0 ? edge(i, j, 0) : s === 1 ? edge(i + 1, j, 1) : s === 2 ? edge(i, j + 1, 0) : edge(i, j, 1); next.set(E(a), E(b)); }
+  }
+  const heads = new Set(next.keys()); for (const v of next.values()) heads.delete(v);
+  const seen = new Set(), out = [];
+  for (const s of [...heads, ...next.keys()]) { if (seen.has(s)) continue; const l = []; let k = s; while (k !== undefined && !seen.has(k)) { seen.add(k); l.push(pt.get(k)); k = next.get(k); } if (k === s) l.push(pt.get(s)); if (l.length > 6) out.push(l); }
+  return out.map(l => { for (let n = 0; n < 4; n++) l = l.map((p, i) => i && i < l.length - 1 ? [(l[i - 1][0] + 2 * p[0] + l[i + 1][0]) / 4, (l[i - 1][1] + 2 * p[1] + l[i + 1][1]) / 4] : p); return l; });
+}
+
+export class Ribbon {
+  p = []; u = []; i = []; c = [];
+  strip(line, o0, o1, y, col = [1, 1, 1], closed = false, y1 = y) { // offsets to the left of travel, y(x, y) gives height
+    let s = 0; const base = this.p.length / 3;
+    line.forEach((q, k) => {
+      const a = line[Math.max(0, k - 1)], b = line[Math.min(line.length - 1, k + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l, ny = (b[0] - a[0]) / l;
+      if (k) s += Math.hypot(q[0] - line[k - 1][0], q[1] - line[k - 1][1]);
+      for (const [o, h] of [[o0, y], [o1, y1]]) { const X = q[0] + nx * o, Y = q[1] + ny * o; this.p.push(X, h(q[0], q[1]), -Y); this.u.push(s, o); this.c.push(...col); }
+      if (k) { const v = base + k * 2; this.i.push(v - 2, v, v - 1, v - 1, v, v + 1); }
+    });
+  }
+  mesh(mat) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3)); g.setIndex(this.i); g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.receiveShadow = true; return m; }
+}
+export const resample = (line, step) => { const out = [line[0]]; let r = step; for (let i = 1; i < line.length; i++) { let a = line[i - 1]; const b = line[i]; let l = Math.hypot(b[0] - a[0], b[1] - a[1]); while (l >= r) { const t = r / l; a = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; out.push(a); l -= r; r = step; } r -= l; } out.push(line.at(-1)); return out; };
+
+export function buildStreets(world, ground, scene, F) {
+  const f16 = a => { const o = new Uint16Array(a.length); for (let i = 0; i < a.length; i++) o[i] = THREE.DataUtils.toHalfFloat(a[i]); return o; };
+  const pack = new Float32Array(N * N * 4); for (let q = 0; q < N * N; q++) { pack[q * 4] = F.road[q]; pack[q * 4 + 1] = F.tram[q]; pack[q * 4 + 2] = F.wall[q]; pack[q * 4 + 3] = F.bike[q]; }
+  const field = new THREE.DataTexture(f16(pack), N, N, THREE.RGBAFormat, THREE.HalfFloatType); field.minFilter = field.magFilter = THREE.LinearFilter; field.needsUpdate = true;
+  const dirs = new THREE.DataTexture(f16(F.dir), N, N, THREE.RGBAFormat, THREE.HalfFloatType); dirs.minFilter = dirs.magFilter = THREE.NearestFilter; dirs.needsUpdate = true;
+
+  const xy = vec2(positionWorld.x, positionWorld.z.negate()), fuv = xy.div(S).add(.5), f = texture(field, fuv), d = texture(dirs, fuv);
+  const along = xy.dot(d.xy), across = xy.dot(vec2(d.y.negate(), d.x)), st = vec2(along, across);
+  const n1 = mx_noise_float(xy.mul(.23)), n2 = mx_noise_float(xy.mul(.9).add(31)), n3 = mx_noise_float(xy.mul(.07).add(9));
+  const T = (n, p) => texture(tex(n), p), hash2 = p => fract(sin(p.x.mul(127.1).add(p.y.mul(311.7))).mul(43758.5453));
+
+  const grid = (lift) => { const g = new THREE.PlaneGeometry(S - 2, S - 2, 232, 232).rotateX(-Math.PI / 2), p = g.attributes.position, u = g.attributes.uv; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = -p.getZ(i); p.setY(i, ground(x, y) + lift); u.setXY(i, x, y); } g.computeVertexNormals(); return g; };
+
+  // carriageway: worn asphalt with cracks, patches, oil and leaves; sett where the map says so
+  const road = new THREE.MeshStandardNodeMaterial();
+  const patchCell = floor(st.div(vec2(7.5, 3.1))), patchIn = fract(st.div(vec2(7.5, 3.1))), ph = hash2(patchCell);
+  const patch = step(.86, ph).mul(step(.1, patchIn.x)).mul(step(patchIn.x, ph.mul(.9))).mul(step(.18, patchIn.y)).mul(step(patchIn.y, .82));
+  const crack = smoothstep(.12, .38, n1.add(n2.mul(.35))).mul(patch.oneMinus());
+  const aC = mix(T('asphalt_c', xy.div(2.6)), T('asphalt_c', xy.div(7.3).add(.37)), .4).rgb;
+  const tone = aC.dot(vec3(.33)), grey = mix(vec3(tone), aC, .4).mul(.5);
+  let rc = mix(grey, T('cracks_c', xy.div(3.4)).rgb.mul(.62), crack.mul(.75));
+  rc = rc.mul(mix(float(1), mix(float(.72), float(1.22), step(.93, ph)), patch)).mul(float(1).add(n3.mul(.22)).add(n1.mul(.1)));
+  rc = rc.mul(float(1).sub(smoothstep(.35, .62, n2.add(n1.mul(.5))).mul(.32)).sub(smoothstep(-2.6, -.6, f.x).mul(.12)));
+  const inTrack = smoothstep(1.32, 1.24, f.y); rc = mix(rc, rc.mul(.9).add(.012), inTrack);
+  const settC = T('sett_c', st.div(2.3)).rgb.mul(.62).mul(float(1).add(n3.mul(.2)));
+  const isSett = d.z.mul(step(1.3, f.y));
+  rc = mix(rc, settC, isSett);
+  const litter = (scale, amt) => T('litter_a', xy.div(scale)).r.mul(smoothstep(amt, amt.add(.25), n2.mul(.6).add(n1.mul(.5)).add(.45)));
+  const gut = litter(1.9, mix(float(1.4), float(.28), smoothstep(-1.1, -.05, f.x))), leafC = T('litter_c', xy.div(1.9)).rgb.mul(vec3(1.25, 1.02, .55));
+  road.colorNode = mix(rc, leafC, gut);
+  road.roughnessNode = mix(float(.86), float(.93), crack).sub(smoothstep(.4, .7, n2.add(n1.mul(.5))).mul(.22));
+  road.normalNode = normalMap(mix(mix(T('asphalt_n', xy.div(2.6)), T('cracks_n', xy.div(3.4)), crack), T('sett_n', st.div(2.3)), isSett), vec2(1.1));
+  const rm = new THREE.Mesh(grid(0), road); rm.receiveShadow = true; scene.add(rm);
+
+  // Berlin pavement: granite slabs in the middle, small mosaic either side, red strip for the bike path
+  const pave = new THREE.MeshStandardNodeMaterial();
+  const slabS = vec2(along.div(1.05).add(floor(f.x.div(.95)).mul(.37)), f.x.div(.95)), sc = floor(slabS), sf = fract(slabS), sh = hash2(sc);
+  const joint = max(smoothstep(.965, .99, sf.x), smoothstep(.96, .985, sf.y)).add(max(smoothstep(.035, .01, sf.x), smoothstep(.04, .015, sf.y))).clamp(0, 1);
+  const slab = T('granite_c', xy.div(1.4).add(sh.mul(7))).rgb.mul(.52).mul(mix(float(.72), float(1.08), sh)).mul(vec3(1, .985, .95)).mul(joint.mul(.72).oneMinus());
+  const mos = mix(vec3(T('mosaic_c', xy.div(1.5)).rgb.dot(vec3(.33))), T('mosaic_c', xy.div(1.5)).rgb, .35).mul(.6);
+  const midBand = smoothstep(1.28, 1.32, f.x).mul(smoothstep(1.02, 1.06, f.z)).mul(smoothstep(4.95, 4.9, f.x));
+  const bs = st.div(vec2(.4, .2)), bk = step(f.w, .85).mul(step(.6, f.x)), bikeC = vec3(.32, .13, .1).mul(mix(float(.8), float(1.15), hash2(floor(vec2(bs.x.add(floor(bs.y).mul(.5)), bs.y))))).mul(T('concrete_c', xy.div(1.2)).r.add(.25));
+  let pc = mix(mos, slab, midBand); pc = mix(pc, bikeC, bk);
+  pc = pc.mul(float(1).add(n3.mul(.18)).add(n1.mul(.12))).mul(float(1).sub(smoothstep(.45, .7, n2).mul(.28))).mul(smoothstep(-.1, .5, f.z).mul(.4).add(.6));
+  const yard = smoothstep(16, 18, f.x); pc = mix(pc, T('soil_c', xy.div(2)).rgb.mul(.6), yard.mul(.6));
+  const pl = T('litter_a', xy.div(2.3).add(.4)).r.mul(smoothstep(.62, .9, n2.mul(.7).add(n1.mul(.5)).add(.4)));
+  pave.colorNode = Fn(() => { Discard(f.x.lessThan(.02)); return mix(pc, T('litter_c', xy.div(2.3).add(.4)).rgb.mul(vec3(1.25, 1, .5)), pl); })();
+  pave.roughnessNode = float(.84);
+  pave.normalNode = normalMap(mix(T('mosaic_n', xy.div(1.5)), T('granite_n', xy.div(1.4)), max(midBand, bk)), vec2(1));
+  const pm = new THREE.Mesh(grid(KERB), pave); pm.receiveShadow = true; scene.add(pm);
+
+  // kerb stones
+  const kerb = new Ribbon(), top = (x, y) => ground(x, y) + KERB + .012, low = (x, y) => ground(x, y) - .05, lines = contour(F).map(l => resample(l, .5));
+  for (const l of lines) { kerb.strip(l, .02, -.02, low, [1, 1, 1], false, (x, y) => top(x, y) - .015); kerb.strip(l, -.02, -.05, (x, y) => top(x, y) - .015, [1, 1, 1], false, top); kerb.strip(l, -.05, -.3, top); }
+  const km = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: .8 }), ku = attribute('uv', 'vec2'), ks = fract(ku.x.div(1.1)), kh = fract(sin(floor(ku.x.div(1.1)).mul(91.7)).mul(4375.5));
+  km.colorNode = T('granite_c', xy.div(.9).add(kh.mul(5))).rgb.mul(.56).mul(mix(float(.78), float(1.1), kh)).mul(smoothstep(.0, .014, ks).mul(smoothstep(1, .986, ks)).mul(.7).add(.3)).mul(float(1).add(n1.mul(.15)));
+  scene.add(kerb.mesh(km));
+
+  // rails, set flush into the road
+  const steel = new Ribbon(), groove = new Ribbon(), lift = h => (x, y) => ground(x, y) + h;
+  for (const w of world.ways) if (w.t.railway === 'tram') { const l = resample(w.p, 1.5); for (const s of [-1, 1]) { const c = s * .7175; steel.strip(l, c + .034, c - .034, lift(.016)); groove.strip(l, c - s * .034 + .024, c - s * .034 - .024, lift(.013)); groove.strip(l, c + .1, c - .1, lift(.009), [.55, .55, .55]); } }
+  const off = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide };
+  scene.add(groove.mesh(Object.assign(new THREE.MeshStandardNodeMaterial({ ...off, roughness: .9 }), { colorNode: attribute('color', 'vec3').mul(.045) })), steel.mesh(new THREE.MeshStandardNodeMaterial({ ...off, polygonOffsetFactor: -4, color: '#8d8f92', metalness: .85, roughness: .32 })));
+
+  // markings
+  const paint = new Ribbon(), white = [1, 1, 1], h = lift(.012);
+  const dash = (l, on, gap, w, o = 0) => { const r = resample(l, .5), k = Math.round((on + gap) / .5), m = Math.round(on / .5); for (let i = 0; i + m < r.length; i += k) { const s = r.slice(i, i + m + 1); if (s.every(p => F.roadAt(...p) < -.6)) paint.strip(s, o + w / 2, o - w / 2, h, white); } };
+  for (const w of world.ways) {
+    if (!['primary', 'secondary', 'tertiary'].includes(w.t.highway)) continue;
+    const lanes = +w.t.lanes || 2, len = w.p.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - w.p[i][0], p[1] - w.p[i][1]), 0); if (len < 14) continue;
+    if (w.t.oneway === 'yes') for (let i = 1; i < lanes; i++) dash(w.p, 3, 6, .12, (i - lanes / 2) * 3.2); else if (F.tramAt(...w.p[w.p.length >> 1]) > 2.5) dash(w.p, 3, 6, .12);
+  }
+  for (const w of world.ways) if (w.t.footway === 'crossing' || (w.t.highway === 'cycleway' && w.t.crossing)) for (const o of [-1.6, 1.6]) dash(w.p, .5, .5, .12, o);
+  const pmat = new THREE.MeshStandardNodeMaterial({ ...off, roughness: .7, transparent: true }); pmat.colorNode = vec4(vec3(.62), smoothstep(-.42, -.05, n2.add(T('asphalt_c', xy.div(1.7)).r.sub(.45))).mul(.9));
+  scene.add(paint.mesh(pmat));
+  return { lines };
+}

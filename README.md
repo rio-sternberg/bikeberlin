@@ -6,7 +6,7 @@
 
 Ride a bike through Berlin, right in your browser.
 
-**Status:** just getting started. Nothing to ride yet, and the banner is a drawing, not a screenshot. The first area will be around U Eberswalder Straße in Prenzlauer Berg.
+**Status:** just getting started. You can look around the first corner, but not ride yet. The banner is a drawing, not a screenshot. The first area will be around U Eberswalder Straße in Prenzlauer Berg.
 
 ## Plan
 
@@ -24,3 +24,12 @@ Ride a bike through Berlin, right in your browser.
 ## Inspiration
 
 Inspired by [Ride a bike through New York](https://bikenyc.netlify.app/). This is an independent project with its own code, not affiliated with it.
+
+## Run it
+
+```bash
+npm install
+npm run dev
+```
+
+Needs a browser with WebGPU. Sources and licences are in [CREDITS.md](CREDITS.md).

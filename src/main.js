@@ -1,11 +1,17 @@
 import * as THREE from 'three/webgpu';
+import { emissive, float, mix, mrt, normalView, output, pass, renderOutput, smoothstep, vec3, velocity, vec4, screenUV, saturation } from 'three/tsl';
+import { ao } from 'three/addons/tsl/display/GTAONode.js';
+import { traa } from 'three/addons/tsl/display/TRAANode.js';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import { makeGround } from './geo.js';
 import { buildHouses } from './facade.js';
+import { buildStreets, makeField } from './street.js';
+import { buildViaduct } from './viaduct.js';
 
-const renderer = new THREE.WebGPURenderer({ antialias: true });
+const renderer = new THREE.WebGPURenderer({ antialias: false });
 renderer.toneMapping = THREE.AgXToneMapping;
-renderer.toneMappingExposure = .75;
+renderer.toneMappingExposure = .62;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.append(renderer.domElement);
@@ -17,18 +23,18 @@ const size = () => { camera.aspect = innerWidth / innerHeight; camera.updateProj
 addEventListener('resize', size); size();
 
 // Low autumn afternoon sun from the south-west.
-const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(66), THREE.MathUtils.degToRad(-38));
+const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(63), THREE.MathUtils.degToRad(-38));
 const sky = new SkyMesh();
 sky.scale.setScalar(3000);
 sky.turbidity.value = 3; sky.rayleigh.value = 1.1; sky.mieCoefficient.value = .004; sky.mieDirectionalG.value = .8;
 sky.sunPosition.value.copy(sunDir);
 const skyScene = new THREE.Scene(); skyScene.add(sky);
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(skyScene).texture;
-scene.environmentIntensity = .55;
+scene.environmentIntensity = .34;
 scene.add(sky);
-scene.fog = new THREE.FogExp2(0xb9cbdc, .0011);
+scene.fog = new THREE.FogExp2(0xaec2d6, .0013);
 
-const sun = new THREE.DirectionalLight(0xffe2b8, 5.5);
+const sun = new THREE.DirectionalLight(0xffd9a6, 8.5);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
 Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, near: 1, far: 700 });
@@ -38,19 +44,22 @@ scene.add(sun, sun.target);
 const world = await fetch('/world/world.json').then(r => r.json());
 const ground = makeGround(world.buildings);
 
-const add = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = true; scene.add(m); return m; };
+const viaduct = buildViaduct(world, ground, scene);
+world.buildings = world.buildings.filter(b => !viaduct.clear(b));
 const houses = buildHouses(world, ground, scene);
 
-const N = 132, S = 660, tg = new THREE.PlaneGeometry(S, S, N, N).rotateX(-Math.PI / 2), tp = tg.attributes.position;
-for (let i = 0; i < tp.count; i++) tp.setY(i, ground(tp.getX(i), -tp.getZ(i)));
-tg.computeVertexNormals();
-add(tg, new THREE.MeshStandardNodeMaterial({ color: '#4c4d50', roughness: .92 }));
+const field = makeField(world);
+buildStreets(world, ground, scene, field);
 
 // Fixed views, so every step is compared from the same spot: [eye x, y, height, look x, y, height]
 const VIEWS = {
   kreuzung: [-14, -62, 1.7, 2, 60, 6],
   kastanien: [-28, -78, 1.7, -110, -196, 5],
   viadukt: [-12, -150, 1.7, -4, -20, 5],
+  gehweg: [-38, -78, 1.7, -70, -128, 1],
+  strasse: [-16, -100, 1.6, -12, -60, 0],
+  bahn: [-21, -58, 1.6, 2, 10, 5.5],
+  unten: [-6, -92, 1.6, -4, 0, 3.4],
   oben: [-150, -210, 130, 0, 0, 0],
 };
 const view = name => {
@@ -60,6 +69,24 @@ const view = name => {
   sun.position.copy(sun.target.position).addScaledVector(sunDir, 350);
 };
 view(new URLSearchParams(location.search).get('view'));
-window.__bb = { houses: houses.stats, view, renderer, scene, camera, sun, VIEWS };
+window.__bb = { houses: houses.stats, viaduct, view, renderer, scene, camera, sun, VIEWS };
 document.getElementById('msg').remove();
-renderer.setAnimationLoop(() => renderer.render(scene, camera));
+// Contact shadows, temporal smoothing, a little glow and film contrast
+const pipeline = new THREE.RenderPipeline(renderer), main = pass(scene, camera);
+main.setMRT(mrt({ output, normal: normalView, velocity }));
+const col = main.getTextureNode('output'), depth = main.getTextureNode('depth');
+const occ = ao(depth, main.getTextureNode('normal'), camera); occ.resolutionScale = .5; occ.radius.value = 1.1; occ.thickness.value = 1.2; occ.scale.value = 1.25;
+const shade = occ.getTextureNode().r, lit = vec4(col.rgb.mul(mix(vec3(.3, .34, .42).mul(shade.oneMinus()).add(shade), vec3(1), smoothstep(1.4, 3.2, col.rgb.dot(vec3(.33))).mul(.5))), 1);
+const smooth = traa(lit, depth, main.getTextureNode('velocity'), camera);
+const glow = bloom(vec4(smooth.rgb.min(vec3(3.5)), 1), .07, .35, 1.4);
+const vig = float(1).sub(screenUV.sub(.5).length().pow(2.4).mul(.55));
+const film = renderOutput(vec4(smooth.rgb.min(vec3(9)).add(glow.rgb).mul(vig), 1)), curve = c => c.mul(c).mul(float(3).sub(c.mul(2)));
+pipeline.outputColorTransform = false;
+pipeline.outputNode = vec4(saturation(mix(film.rgb, curve(film.rgb.clamp(0, 1)), .55), 1.14), 1);
+renderer.setAnimationLoop(t => { viaduct.update(t / 1000 + 20); houses.lod(camera.position); pipeline.render(); });
+
+if (location.search.includes('bench')) setTimeout(async () => {
+  for (const v of Object.keys(VIEWS)) { view(v); await new Promise(r => setTimeout(r, 1500)); const ts = []; await new Promise(r => { const g = t => { ts.push(t); ts.length < 120 && t - ts[0] < 6000 ? requestAnimationFrame(g) : r(); }; requestAnimationFrame(g); });
+    const d = ts.slice(1).map((t, i) => t - ts[i]).sort((a, b) => a - b); console.log(`BENCH ${v} fps=${(1000 * d.length / (ts.at(-1) - ts[0])).toFixed(1)} p95=${d[d.length * .95 | 0].toFixed(1)}ms tris=${renderer.info.render.triangles} draws=${renderer.info.render.drawCalls}`); }
+  console.log('BENCH ende');
+}, 6000);
