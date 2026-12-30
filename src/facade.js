@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { attribute, color, float, fract, floor, mix, mx_fractal_noise_float, normalMap, normalGeometry, positionWorld, sin, smoothstep, step, texture, uv, vec2, vec3, bumpMap } from 'three/tsl';
+import { attribute, color, float, fract, floor, mix, mx_fractal_noise_float, normalMap, normalGeometry, positionWorld, sin, smoothstep, step, texture, uv, vec2, vec3, bumpMap, dFdx, dFdy, sign as sgn, normalize, cameraPosition, normalWorld, min, max } from 'three/tsl';
 import { newell, v3 } from './geo.js';
 import { tex } from './tex.js';
+import { isStill } from './kit.js';
 
 export const hash = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); h ^= h >>> 15; return (Math.imul(h, 2246822519) >>> 0) / 4294967296; };
 export function rng(seed) { let a = hash(seed) * 4294967296 | 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -199,31 +200,53 @@ export function buildHouses(world, ground, scene) {
   const id = floor(uv().x), gu = vec2(fract(uv().x), uv().y), h1 = fract(sin(id.mul(12.9898)).mul(43758.5)), h2 = fract(sin(id.mul(78.233)).mul(12543.1));
   const open = mix(float(.12), float(.42), h2), curtain = step(h1, .62).mul(smoothstep(open.add(.02), open, gu.x).add(smoothstep(open.oneMinus().sub(.02), open.oneMinus(), gu.x)).clamp(0, 1)).mul(float(.78).add(sin(gu.x.mul(95)).mul(.16)));
   const blind = step(.8, h1).mul(step(mix(float(.35), float(.9), h2), gu.y)).mul(float(.8).add(step(.5, fract(gu.y.mul(26))).mul(.12)));
-  const room = mix(color('#0f1214'), color('#3a3128'), smoothstep(.0, 1, gu.y).mul(h2)), shop = step(1500, id);
-  const shelf = step(.24, fract(gu.y.mul(4.4))).mul(step(.3, mx_fractal_noise_float(vec2(gu.x.mul(26).add(id), floor(gu.y.mul(4.4)).mul(7)), 2).add(.5)));
-  const home = mix(mix(room, color('#cfc8b8'), curtain), color('#b9b3a6'), blind), store = mix(color('#1d1a16'), color('#8a7150'), shelf.mul(.55).add(smoothstep(.6, 1, gu.y).mul(.4)));
-  glassMat.colorNode = mix(home, store, shop).mul(.5);
-  const woodMat = new THREE.MeshStandardNodeMaterial({ roughness: .5, side: THREE.DoubleSide }); woodMat.colorNode = vc.mul(float(.93).add(noise(5).mul(.16)));
+  // A real little room behind every pane: follow the view ray to the wall, floor, ceiling or back of a box.
+  const shop = step(1500, id), px = dFdx(wp), py = dFdy(wp), ux = dFdx(uv()), uy = dFdy(uv()), det = ux.x.mul(uy.y).sub(uy.x.mul(ux.y)), inv = det.abs().max(1e-9).reciprocal().mul(sgn(det));
+  const du = px.mul(uy.y).sub(py.mul(ux.y)).mul(inv), dv = py.mul(ux.x).sub(px.mul(uy.x)).mul(inv), ray = normalize(wp.sub(cameraPosition)), into = ray.dot(normalWorld).abs().max(.03);
+  const slope = vec2(ray.dot(du).div(du.dot(du).max(1e-4)), ray.dot(dv).div(dv.dot(dv).max(1e-4))).div(into); // movement in pane units per metre of depth
+  const lo = mix(vec2(-.7, -.42), vec2(-.12, -.12), shop), hi = mix(vec2(1.7, 1.3), vec2(1.12, 1.12), shop), deep = mix(float(3.4), float(4.6), shop);
+  const wallT = mix(lo, hi, step(0, slope)).sub(gu).div(slope.abs().max(1e-4).mul(sgn(slope).add(.0001))), z = min(min(wallT.x, wallT.y), deep).max(0), hit = gu.add(slope.mul(z)), isBack = step(deep.sub(.01), z), isSide = step(wallT.x, wallT.y).mul(isBack.oneMinus()), up01 = step(.5, hit.y), rel = hit.sub(lo).div(hi.sub(lo));
+  const h3 = fract(sin(id.mul(39.42)).mul(9341.7)), h4 = fract(sin(id.mul(11.13)).mul(6151.3)), along = mix(rel.x, z.div(deep), isSide);
+  const goods = vec2(along.mul(mix(float(9), float(60), h3)), rel.y.mul(6.5)), gc = floor(goods), gf2 = fract(goods), gh = fract(sin(gc.x.mul(12.7).add(gc.y.mul(71.3)).add(id)).mul(4375.85)), item = step(gf2.y, gh.mul(.5).add(.38)).mul(step(.08, gf2.x)).mul(step(gf2.x, .92)).mul(step(.12, gh)).mul(step(rel.y, .8));
+  const goodsCol = mix(mix(vec3(.62, .5, .34), vec3(.5, .16, .1), step(.45, gh)), mix(vec3(.16, .3, .3), vec3(.75, .7, .6), step(.85, gh)), step(.68, gh)), shelfCol = mix(vec3(.2, .13, .08), goodsCol, item).mul(gf2.y.mul(-.35).add(1));
+  const picture = step(.3, rel.x).mul(step(rel.x, .52)).mul(step(.5, rel.y)).mul(step(rel.y, .74)).mul(isBack), plaster = mix(mix(vec3(.62, .56, .46), vec3(.3, .42, .42), step(.6, h3)), vec3(.55, .3, .2), step(.86, h3));
+  const floorC = vec3(.3, .2, .12).mul(step(.06, fract(hit.x.mul(6))).mul(.3).add(.7)), lampSpot = smoothstep(.34, .0, vec2(hit.x.sub(.5).mul(.8), z.div(deep).sub(.5)).length()), ceil = vec3(.7, .67, .6).add(lampSpot.mul(3));
+  const vert = mix(mix(plaster, mix(vec3(.5, .2, .12), vec3(.15, .25, .35), h4), picture), shelfCol, max(shop.mul(max(step(h3, .34), isBack.mul(step(h3, .6)))).mul(step(rel.y, mix(float(.55), float(.86), h4))), shop.oneMinus().mul(step(.72, h4)).mul(isBack))), surf = mix(mix(floorC, ceil, up01), vert, max(isBack, isSide));
+  const lampOn = max(shop, step(.72, h2)), light = mix(float(1).div(z.mul(.75).add(1)).mul(.3), float(.85).sub(z.mul(.06)), lampOn), cover = max(curtain, blind).mul(shop.oneMinus());
+  const cloth = mix(vec3(.62, .58, .5), vec3(.5, .48, .42), blind);
+  glassMat.colorNode = mix(vec3(.012), cloth.mul(mix(float(.95), curtain.mul(.4).add(.6), step(.01, curtain))), cover);
+  glassMat.emissiveNode = mix(surf.mul(light).mul(mix(vec3(.8, .9, 1), vec3(1, .78, .5), lampOn)), vec3(0), cover).mul(mix(float(.32), float(.62), shop));
+  const woodMat = new THREE.MeshStandardNodeMaterial({ roughness: .5, side: THREE.DoubleSide }); woodMat.colorNode = mix(vec3(vc.dot(vec3(.3, .55, .15))), vc, .72).mul(.8).mul(float(.93).add(noise(5).mul(.16)));
   const signMat = new THREE.MeshStandardNodeMaterial({ roughness: .45, map: signAtlas() });
 
   // Split everything into blocks, so what is behind you or far away costs nothing.
-  const CH = 70, blocks = [], ck = (x, z) => Math.round(x / CH) + ',' + Math.round(z / CH);
-  const add = (s, m, far = 1e9) => {
+  const CH = 140, blocks = [], ck = (x, z) => Math.round(x / CH) + ',' + Math.round(z / CH);
+  const add = (s, m, far = 1e9, cast = true) => {
     const by = new Map(), ix = s.i;
     for (let i = 0; i < ix.length; i += 3) { const k = ck(s.p[ix[i] * 3], s.p[ix[i] * 3 + 2]); by.has(k) || by.set(k, []); by.get(k).push(ix[i], ix[i + 1], ix[i + 2]); }
     for (const l of by.values()) {
       const map = new Map(), o = new Quads();
       for (const v of l) { if (!map.has(v)) { map.set(v, o.p.length / 3); o.p.push(s.p[v * 3], s.p[v * 3 + 1], s.p[v * 3 + 2]); o.n.push(s.n[v * 3], s.n[v * 3 + 1], s.n[v * 3 + 2]); o.u.push(s.u[v * 2], s.u[v * 2 + 1]); o.c.push(s.c[v * 3], s.c[v * 3 + 1], s.c[v * 3 + 2]); } o.i.push(map.get(v)); }
-      const e = new THREE.Mesh(o.geometry(), m); e.castShadow = e.receiveShadow = true; e.geometry.computeBoundingSphere(); scene.add(e); blocks.push([e, e.geometry.boundingSphere, far]);
+      const e = new THREE.Mesh(o.geometry(), m); e.castShadow = cast; e.receiveShadow = true; e.geometry.computeBoundingSphere(); scene.add(e); blocks.push([e, e.geometry.boundingSphere, far]);
     }
   };
-  add(wall, wallMat); add(trim, trimMat, 260); add(roof, roofMat); add(glass, glassMat); add(wood, woodMat, 220); add(sign, signMat, 260);
+  add(wall, wallMat); add(trim, trimMat, 260); add(roof, roofMat); add(glass, glassMat, 1e9, false); add(wood, woodMat, 220, false); add(sign, signMat, 260, false);
   const partMat = new THREE.MeshStandardNodeMaterial({ roughness: .72 }), iron = new THREE.MeshStandardNodeMaterial({ roughness: .45, metalness: .3 });
   const FAR = { frame: 190, sill: 90, surround: 170, flat: 150, gable: 170, slab: 260, rail: 130 };
+  isStill(partMat); isStill(iron);
+  const PC = 35, pools = [];
   for (const k in inst) {
-    const by = new Map(); for (const e of inst[k]) { const t = e[0].elements, c = ck(t[12], t[14]); by.has(c) || by.set(c, []); by.get(c).push(e); }
-    for (const l of by.values()) { const m = new THREE.InstancedMesh(P[k], k === 'rail' ? iron : partMat, l.length); l.forEach(([x, c], i) => { m.setMatrixAt(i, x); m.setColorAt(i, c); }); m.castShadow = !['frame', 'sill'].includes(k); m.receiveShadow = true; m.computeBoundingSphere(); scene.add(m); blocks.push([m, m.boundingSphere, FAR[k]]); }
+    if (!inst[k].length) continue; const by = new Map(); for (const e of inst[k]) { const t = e[0].elements, c = Math.round(t[12] / PC) + ',' + Math.round(t[14] / PC); by.has(c) || by.set(c, []); by.get(c).push(e); }
+    const m = new THREE.InstancedMesh(P[k], k === 'rail' ? iron : partMat, inst[k].length); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(inst[k].length * 3), 3); m.castShadow = !['frame', 'sill'].includes(k); m.receiveShadow = true; m.frustumCulled = false; scene.add(m);
+    const parts = [...by.values()].map(l => { const mm = new Float32Array(l.length * 16), cc = new Float32Array(l.length * 3), box = new THREE.Box3(), v = new THREE.Vector3(); l.forEach(([x, c], i) => { x.toArray(mm, i * 16); c.toArray(cc, i * 3); box.expandByPoint(v.setFromMatrixPosition(x)); }); const s = box.getBoundingSphere(new THREE.Sphere()); s.radius += 2; return { mm, cc, s, n: l.length }; });
+    pools.push({ m, parts, far: FAR[k] });
   }
-  const lod = eye => { for (const [m, b, far] of blocks) if (far < 1e8) m.visible = eye.distanceTo(b.center) - b.radius < far; };
+  const look = new THREE.Vector3(), wide = new THREE.PerspectiveCamera(), fr = new THREE.Frustum(), pv = new THREE.Matrix4(); let last = null;
+  const lod = cam => { // refill only after a few metres or a turn; the wide frustum covers the time in between
+    const eye = cam.position; cam.getWorldDirection(look); if (last && last[0].distanceTo(eye) < 4 && last[1].dot(look) > .985) return; last = [eye.clone(), look.clone()];
+    wide.fov = Math.min(150, cam.fov + 24); wide.aspect = cam.aspect * 1.1; wide.near = .1; wide.far = 1000; wide.updateProjectionMatrix(); wide.position.copy(eye); wide.quaternion.copy(cam.quaternion); wide.updateMatrixWorld(); fr.setFromProjectionMatrix(pv.multiplyMatrices(wide.projectionMatrix, wide.matrixWorldInverse), wide.coordinateSystem);
+    for (const [m, b, far] of blocks) if (far < 1e8) m.visible = eye.distanceTo(b.center) - b.radius < far;
+    for (const { m, parts, far } of pools) { let n = 0; const M = m.instanceMatrix, C = m.instanceColor; for (const p of parts) { const d = eye.distanceTo(p.s.center) - p.s.radius; if (d > far || (d > 30 && !fr.intersectsSphere(p.s))) continue; M.array.set(p.mm, n * 16); C.array.set(p.cc, n * 3); n += p.n; } m.count = n; m.visible = n > 0; M.clearUpdateRanges(); M.addUpdateRange(0, n * 16); C.clearUpdateRanges(); C.addUpdateRange(0, n * 3); M.needsUpdate = C.needsUpdate = true; }
+  };
   return { q, stats, lod };
 }

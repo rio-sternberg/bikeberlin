@@ -1,25 +1,31 @@
 import * as THREE from 'three/webgpu';
-import { emissive, float, mix, mrt, normalView, output, pass, renderOutput, smoothstep, vec3, velocity, vec4, screenUV, saturation } from 'three/tsl';
+import { emissive, float, mix, mrt, normalView, output, pass, renderOutput, smoothstep, vec3, velocity, vec4, screenUV, saturation, rtt } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
-import { traa } from 'three/addons/tsl/display/TRAANode.js';
+import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import { makeGround } from './geo.js';
 import { buildHouses } from './facade.js';
 import { buildStreets, makeField } from './street.js';
 import { buildViaduct } from './viaduct.js';
+import { buildTrees } from './trees.js';
+import { buildCars } from './cars.js';
+import { buildFurniture } from './furniture.js';
+import { trackCamera, updatePools } from './kit.js';
+import { makeRide } from './ride.js';
 
 const renderer = new THREE.WebGPURenderer({ antialias: false });
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = .62;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.append(renderer.domElement);
 await renderer.init();
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, 1, .1, 4000);
-const size = () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); renderer.setSize(innerWidth, innerHeight); };
+let setScale, small; // the scene is rendered at about 1100 x 620 and scaled up over several frames, like the original
+const size = () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); renderer.setSize(innerWidth, innerHeight); setScale?.(); };
 addEventListener('resize', size); size();
 
 // Low autumn afternoon sun from the south-west.
@@ -49,7 +55,10 @@ world.buildings = world.buildings.filter(b => !viaduct.clear(b));
 const houses = buildHouses(world, ground, scene);
 
 const field = makeField(world);
-buildStreets(world, ground, scene, field);
+const { lines } = buildStreets(world, ground, scene, field);
+const trees = await buildTrees(world, ground, scene, field);
+const cars = buildCars(world, ground, scene, field, lines);
+const furniture = buildFurniture(world, ground, scene, field);
 
 // Fixed views, so every step is compared from the same spot: [eye x, y, height, look x, y, height]
 const VIEWS = {
@@ -65,25 +74,35 @@ const VIEWS = {
 const view = name => {
   const [x, y, h, a, b, c] = VIEWS[name] ?? VIEWS.kreuzung;
   camera.position.set(x, ground(x, y) + h, -y); camera.lookAt(a, ground(a, b) + c, -b);
-  sun.target.position.set(x + (a - x) * .4, 0, -(y + (b - y) * .4));
-  sun.position.copy(sun.target.position).addScaledVector(sunDir, 350);
+  sunAt(x + (a - x) * .4, y + (b - y) * .4);
 };
-view(new URLSearchParams(location.search).get('view'));
-window.__bb = { houses: houses.stats, viaduct, view, renderer, scene, camera, sun, VIEWS };
+// The shadow follows in whole shadow-map pixels, otherwise edges crawl while riding.
+const sx = new THREE.Vector3(0, 1, 0).cross(sunDir).normalize(), sy = sunDir.clone().cross(sx), texel = 260 / 4096;
+function sunAt(x, y) {
+  const t = new THREE.Vector3(x, 0, -y), u = Math.round(t.dot(sx) / texel) * texel, v = Math.round(t.dot(sy) / texel) * texel;
+  sun.target.position.copy(sx).multiplyScalar(u).addScaledVector(sy, v).addScaledVector(sunDir, t.dot(sunDir)); sun.position.copy(sun.target.position).addScaledVector(sunDir, 350);
+}
+const query = new URLSearchParams(location.search), still = query.has('view') || query.has('bench');
+const ride = still ? null : makeRide({ world, ground, scene, camera, F: field, sunAt, solids: { cars: cars.solid, round: [...trees.solid, ...furniture.solid, ...viaduct.solid] } });
+if (still) view(query.get('view'));
+window.__bb = { houses: houses.stats, viaduct, ride, trees, cars, furniture, view, renderer, scene, camera, sun, VIEWS };
 document.getElementById('msg').remove();
 // Contact shadows, temporal smoothing, a little glow and film contrast
 const pipeline = new THREE.RenderPipeline(renderer), main = pass(scene, camera);
+setScale = () => { const v = renderer.getDrawingBufferSize(new THREE.Vector2()); const k = Math.min(1, Math.max(.45, Math.sqrt(690000 / (v.x * v.y)))); main.setResolutionScale(k); small?.setResolutionScale(k); }; setScale();
 main.setMRT(mrt({ output, normal: normalView, velocity }));
 const col = main.getTextureNode('output'), depth = main.getTextureNode('depth');
 const occ = ao(depth, main.getTextureNode('normal'), camera); occ.resolutionScale = .5; occ.radius.value = 1.1; occ.thickness.value = 1.2; occ.scale.value = 1.25;
 const shade = occ.getTextureNode().r, lit = vec4(col.rgb.mul(mix(vec3(.3, .34, .42).mul(shade.oneMinus()).add(shade), vec3(1), smoothstep(1.4, 3.2, col.rgb.dot(vec3(.33))).mul(.5))), 1);
-const smooth = traa(lit, depth, main.getTextureNode('velocity'), camera);
+small = rtt(lit); setScale();
+const smooth = taau(small, depth, main.getTextureNode('velocity'), camera);
 const glow = bloom(vec4(smooth.rgb.min(vec3(3.5)), 1), .07, .35, 1.4);
 const vig = float(1).sub(screenUV.sub(.5).length().pow(2.4).mul(.55));
 const film = renderOutput(vec4(smooth.rgb.min(vec3(9)).add(glow.rgb).mul(vig), 1)), curve = c => c.mul(c).mul(float(3).sub(c.mul(2)));
 pipeline.outputColorTransform = false;
 pipeline.outputNode = vec4(saturation(mix(film.rgb, curve(film.rgb.clamp(0, 1)), .55), 1.14), 1);
-renderer.setAnimationLoop(t => { viaduct.update(t / 1000 + 20); houses.lod(camera.position); pipeline.render(); });
+let then = 0;
+renderer.setAnimationLoop(t => { const dt = Math.min(.05, (t - then) / 1000); then = t; viaduct.update(t / 1000 + 20); ride?.step(dt); trackCamera(camera); houses.lod(camera); trees.lod(camera); updatePools(camera); pipeline.render(); });
 
 if (location.search.includes('bench')) setTimeout(async () => {
   for (const v of Object.keys(VIEWS)) { view(v); await new Promise(r => setTimeout(r, 1500)); const ts = []; await new Promise(r => { const g = t => { ts.push(t); ts.length < 120 && t - ts[0] < 6000 ? requestAnimationFrame(g) : r(); }; requestAnimationFrame(g); });

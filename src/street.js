@@ -38,7 +38,7 @@ export function makeField(world) {
     const lo = [...r].sort((p, q) => p[2] - q[2]); for (let i = 1; i < 3 && i < lo.length; i++) if (Math.hypot(lo[0][0] - lo[i][0], lo[0][1] - lo[i][1]) > .1) { seg(wall, lo[0], lo[i], 0, 6); break; }
   }
   const at = (arr, x, y) => { const u = Math.max(0, Math.min(N - 1.001, (x + S / 2) / CELL - .5)), v = Math.max(0, Math.min(N - 1.001, (y + S / 2) / CELL - .5)), i = u | 0, j = v | 0, f = u - i, g = v - j; return (arr[j * N + i] * (1 - f) + arr[j * N + i + 1] * f) * (1 - g) + (arr[(j + 1) * N + i] * (1 - f) + arr[(j + 1) * N + i + 1] * f) * g; };
-  return { road, tram, wall, bike, dir, N, S, CELL, roadAt: (x, y) => at(road, x, y), tramAt: (x, y) => at(tram, x, y), dirAt: (x, y) => { const q = Math.max(0, Math.min(N - 1, (y + S / 2) / CELL | 0)) * N + Math.max(0, Math.min(N - 1, (x + S / 2) / CELL | 0)); return [dir[q * 4], dir[q * 4 + 1], dir[q * 4 + 2]]; } };
+  return { road, tram, wall, bike, dir, N, S, CELL, roadAt: (x, y) => at(road, x, y), tramAt: (x, y) => at(tram, x, y), wallAt: (x, y) => at(wall, x, y), dirAt: (x, y) => { const q = Math.max(0, Math.min(N - 1, (y + S / 2) / CELL | 0)) * N + Math.max(0, Math.min(N - 1, (x + S / 2) / CELL | 0)); return [dir[q * 4], dir[q * 4 + 1], dir[q * 4 + 2]]; } };
 }
 
 // Kerb line: the zero contour of the road field, chained into smooth paths.
@@ -54,7 +54,7 @@ function contour(F) {
   const heads = new Set(next.keys()); for (const v of next.values()) heads.delete(v);
   const seen = new Set(), out = [];
   for (const s of [...heads, ...next.keys()]) { if (seen.has(s)) continue; const l = []; let k = s; while (k !== undefined && !seen.has(k)) { seen.add(k); l.push(pt.get(k)); k = next.get(k); } if (k === s) l.push(pt.get(s)); if (l.length > 6) out.push(l); }
-  return out.map(l => { for (let n = 0; n < 4; n++) l = l.map((p, i) => i && i < l.length - 1 ? [(l[i - 1][0] + 2 * p[0] + l[i + 1][0]) / 4, (l[i - 1][1] + 2 * p[1] + l[i + 1][1]) / 4] : p); return l; });
+  return out.map(l => { l.reverse(); /* road on the left */ for (let n = 0; n < 4; n++) l = l.map((p, i) => i && i < l.length - 1 ? [(l[i - 1][0] + 2 * p[0] + l[i + 1][0]) / 4, (l[i - 1][1] + 2 * p[1] + l[i + 1][1]) / 4] : p); return l; });
 }
 
 export class Ribbon {
@@ -91,7 +91,7 @@ export function buildStreets(world, ground, scene, F) {
   const patch = step(.86, ph).mul(step(.1, patchIn.x)).mul(step(patchIn.x, ph.mul(.9))).mul(step(.18, patchIn.y)).mul(step(patchIn.y, .82));
   const crack = smoothstep(.12, .38, n1.add(n2.mul(.35))).mul(patch.oneMinus());
   const aC = mix(T('asphalt_c', xy.div(2.6)), T('asphalt_c', xy.div(7.3).add(.37)), .4).rgb;
-  const tone = aC.dot(vec3(.33)), grey = mix(vec3(tone), aC, .4).mul(.5);
+  const tone = aC.dot(vec3(.33)), grey = mix(vec3(tone), aC, .15).mul(vec3(.44, .465, .505));
   let rc = mix(grey, T('cracks_c', xy.div(3.4)).rgb.mul(.62), crack.mul(.75));
   rc = rc.mul(mix(float(1), mix(float(.72), float(1.22), step(.93, ph)), patch)).mul(float(1).add(n3.mul(.22)).add(n1.mul(.1)));
   rc = rc.mul(float(1).sub(smoothstep(.35, .62, n2.add(n1.mul(.5))).mul(.32)).sub(smoothstep(-2.6, -.6, f.x).mul(.12)));
@@ -100,7 +100,7 @@ export function buildStreets(world, ground, scene, F) {
   const isSett = d.z.mul(step(1.3, f.y));
   rc = mix(rc, settC, isSett);
   const litter = (scale, amt) => T('litter_a', xy.div(scale)).r.mul(smoothstep(amt, amt.add(.25), n2.mul(.6).add(n1.mul(.5)).add(.45)));
-  const gut = litter(1.9, mix(float(1.4), float(.28), smoothstep(-1.1, -.05, f.x))), leafC = T('litter_c', xy.div(1.9)).rgb.mul(vec3(1.25, 1.02, .55));
+  const gut = litter(1.9, mix(float(1.4), float(.28), smoothstep(-1.1, -.05, f.x))), leafC = T('litter_c', xy.div(1.9)).rgb.mul(vec3(.95, .82, .5));
   road.colorNode = mix(rc, leafC, gut);
   road.roughnessNode = mix(float(.86), float(.93), crack).sub(smoothstep(.4, .7, n2.add(n1.mul(.5))).mul(.22));
   road.normalNode = normalMap(mix(mix(T('asphalt_n', xy.div(2.6)), T('cracks_n', xy.div(3.4)), crack), T('sett_n', st.div(2.3)), isSett), vec2(1.1));
@@ -118,7 +118,7 @@ export function buildStreets(world, ground, scene, F) {
   pc = pc.mul(float(1).add(n3.mul(.18)).add(n1.mul(.12))).mul(float(1).sub(smoothstep(.45, .7, n2).mul(.28))).mul(smoothstep(-.1, .5, f.z).mul(.4).add(.6));
   const yard = smoothstep(16, 18, f.x); pc = mix(pc, T('soil_c', xy.div(2)).rgb.mul(.6), yard.mul(.6));
   const pl = T('litter_a', xy.div(2.3).add(.4)).r.mul(smoothstep(.62, .9, n2.mul(.7).add(n1.mul(.5)).add(.4)));
-  pave.colorNode = Fn(() => { Discard(f.x.lessThan(.02)); return mix(pc, T('litter_c', xy.div(2.3).add(.4)).rgb.mul(vec3(1.25, 1, .5)), pl); })();
+  pave.colorNode = Fn(() => { Discard(f.x.lessThan(.02)); return mix(pc, T('litter_c', xy.div(2.3).add(.4)).rgb.mul(vec3(.95, .8, .48)), pl); })();
   pave.roughnessNode = float(.84);
   pave.normalNode = normalMap(mix(T('mosaic_n', xy.div(1.5)), T('granite_n', xy.div(1.4)), max(midBand, bk)), vec2(1));
   const pm = new THREE.Mesh(grid(KERB), pave); pm.receiveShadow = true; scene.add(pm);
@@ -132,7 +132,7 @@ export function buildStreets(world, ground, scene, F) {
 
   // rails, set flush into the road
   const steel = new Ribbon(), groove = new Ribbon(), lift = h => (x, y) => ground(x, y) + h;
-  for (const w of world.ways) if (w.t.railway === 'tram') { const l = resample(w.p, 1.5); for (const s of [-1, 1]) { const c = s * .7175; steel.strip(l, c + .034, c - .034, lift(.016)); groove.strip(l, c - s * .034 + .024, c - s * .034 - .024, lift(.013)); groove.strip(l, c + .1, c - .1, lift(.009), [.55, .55, .55]); } }
+  for (const w of world.ways) if (w.t.railway === 'tram') { const l = resample(w.p, 1.5); for (const s of [-1, 1]) { const c = s * .7175; steel.strip(l, c + .034, c - .034, lift(.016)); groove.strip(l, c - s * .034 + .024, c - s * .034 - .024, lift(.013)); groove.strip(l, c + .062, c - .062, lift(.009), [.6, .6, .62]); } }
   const off = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide };
   scene.add(groove.mesh(Object.assign(new THREE.MeshStandardNodeMaterial({ ...off, roughness: .9 }), { colorNode: attribute('color', 'vec3').mul(.045) })), steel.mesh(new THREE.MeshStandardNodeMaterial({ ...off, polygonOffsetFactor: -4, color: '#8d8f92', metalness: .85, roughness: .32 })));
 

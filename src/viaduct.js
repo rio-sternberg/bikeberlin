@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { float, mix, mx_noise_float, positionWorld, normalWorld, smoothstep, texture, vec2, vec3, instanceColor } from 'three/tsl';
 import { tex } from './tex.js';
 import { resample } from './street.js';
+import { Kit, isStill, kitMaterial } from './kit.js';
 
 const C = c => new THREE.Color(c), UP = new THREE.Vector3(0, 1, 0);
 
@@ -29,13 +30,13 @@ export function buildViaduct(world, ground, scene) {
   const bins = { steel: [], stone: [], light: [], glass: [], brick: [], roof: [] }, X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3();
   const beam = (bin, a, b, w, h, col, up = UP) => { Z.subVectors(b, a); const l = Z.length(); if (l < 1e-3) return; Z.divideScalar(l); X.crossVectors(up, Z); if (X.lengthSq() < 1e-6) X.set(1, 0, 0); X.normalize(); Y.crossVectors(Z, X); const m = new THREE.Matrix4().makeBasis(X.clone().multiplyScalar(w), Y.clone().multiplyScalar(h), Z.clone().multiplyScalar(l)); m.setPosition(a.clone().add(b).multiplyScalar(.5)); bins[bin].push([m, col]); };
   const G = C('#66756a'), GD = C('#55635a'), RUST = C('#5d4a3e'), STONE = C('#9a948a');
-  const half = m => m.gap / 2 + 2.15, len = mid.length - 1, station = [], bay = 12;
+  const half = m => m.gap / 2 + 2.15, len = mid.length - 1, station = [], bay = 12, solid = [];
   mid.forEach((m, i) => { if (m.y > -17 && m.y < 138) station.push(i); }); const s0 = station[0], s1 = station.at(-1);
 
   for (let s = 0; s < len - bay; s += bay) {
     const m = at(s), g = ground(m.x, m.y), hw = half(m), clear = m.h - 1.25 - g;
     if (clear > 2.4) for (const sd of [-1, 1]) {
-      const o = sd * (hw - .55), foot = P(s, o, 0).setY(g), head = P(s, o, -1.2), dir = new THREE.Vector3(m.tx, 0, -m.ty);
+      const o = sd * (hw - .55), foot = P(s, o, 0).setY(g); solid.push([foot.x, -foot.z, .55]); const head = P(s, o, -1.2), dir = new THREE.Vector3(m.tx, 0, -m.ty);
       beam('stone', foot.clone().setY(g - .3), foot.clone().setY(g + .5), .95, .95, STONE, dir); beam('stone', foot.clone().setY(g + .5), foot.clone().setY(g + .62), .75, .75, STONE, dir);
       beam('steel', foot.clone().setY(g + .6), head, .44, .09, G, dir); for (const k of [-.2, .2]) { const d = new THREE.Vector3(m.ty, 0, m.tx).multiplyScalar(k); beam('steel', foot.clone().setY(g + .6).add(d), head.clone().add(d), .05, .4, GD, dir); }
       for (const [dir2, r] of [[1, 1], [-1, 1]]) { let p = P(s, o, -1.25 - 1.5); for (let k = 1; k <= 7; k++) { const t = k / 7 * Math.PI / 2, q = P(s + dir2 * (1 - Math.cos(t)) * 2.1, o, -1.25 - 1.5 * (1 - Math.sin(t))); beam('steel', p, q, .3, .07, G); if (k % 2) beam('steel', q, P(s + dir2 * (1 - Math.cos(t)) * 2.1, o, -1.2), .06, .06, GD, dir); p = q; } }
@@ -73,7 +74,7 @@ export function buildViaduct(world, ground, scene) {
     const m = at(s + 4), g = ground(m.x, m.y), up = new THREE.Vector3(m.tx, 0, -m.ty), top = m.h - 1.25;
     for (const o of [-1.9, 1.9]) beam('brick', P(s, o, 0).setY((g + top) / 2), P(s + 9, o, 0).setY((g + top) / 2), .3, top - g, C('#8a4a38'));
     beam('brick', P(s + 9, -1.9, 0).setY((g + top) / 2), P(s + 9, 1.9, 0).setY((g + top) / 2), .3, top - g, C('#8a4a38')); beam('stone', P(s - .2, 0, 0).setY(top - .3), P(s + 9, 0, 0).setY(top - .3), 4.3, .25, STONE);
-    for (let k = 0; k < 24; k++) beam('stone', P(s + 1 + k * .32, 0, 0).setY(g + .1 + k * .17), P(s + 1.32 + k * .32, 0, 0).setY(g + .1 + k * .17), 3.4, .17, C('#8c8983')); doors.push([s - .25, g, m, top]);
+    for (let k = 0; k < 24; k++) beam('stone', P(s + 1 + k * .32, 0, 0).setY(g + .1 + k * .17), P(s + 1.32 + k * .32, 0, 0).setY(g + .1 + k * .17), 3.4, .17, C('#8c8983')); doors.push([s - .25, g, m, top]); for (let k = 2; k <= 9; k++) { const q = P(s + k, 0, 0); solid.push([q.x, -q.z, 1.9]); }
   }
 
   const wp = positionWorld, n = mx_noise_float(wp.mul(1.3)), n2 = mx_noise_float(wp.mul(vec3(5, .6, 5))), box = new THREE.BoxGeometry(1, 1, 1);
@@ -85,7 +86,7 @@ export function buildViaduct(world, ground, scene) {
   mats.steel.colorNode = mix(vec3(1).mul(float(.92).add(n.mul(.14)).add(n2.mul(.1))), vec3(.62, .36, .22), rust.mul(.55));
   mats.stone.colorNode = texture(tex('granite_c'), vec2(wp.x.add(wp.z), wp.y).div(1.2)).rgb.mul(.85).add(n.mul(.08));
   const bu = vec2(wp.x.mul(normalWorld.z).sub(wp.z.mul(normalWorld.x)), wp.y); mats.brick.colorNode = texture(tex('brick_c'), bu.div(1.5)).rgb.mul(1.7);
-  for (const k in bins) { const im = new THREE.InstancedMesh(box, mats[k], bins[k].length); bins[k].forEach(([m, c], i) => { im.setMatrixAt(i, m); im.setColorAt(i, c); }); im.castShadow = k !== 'glass'; im.receiveShadow = true; im.frustumCulled = false; scene.add(im); }
+  for (const k in bins) { const im = new THREE.InstancedMesh(box, mats[k], bins[k].length); bins[k].forEach(([m, c], i) => { im.setMatrixAt(i, m); im.setColorAt(i, c); }); isStill(mats[k]); im.castShadow = k !== 'glass'; im.receiveShadow = true; im.frustumCulled = false; scene.add(im); }
 
   // station signs
   const sign = (text, w, h) => { const c = document.createElement('canvas'); c.width = 1024; c.height = 1024 * h / w; const x = c.getContext('2d'); x.fillStyle = '#1b3f94'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#fff'; x.font = `700 ${c.height * .62}px "Helvetica Neue",sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 512, c.height * .54, 960); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardNodeMaterial({ map: t, roughness: .4, side: THREE.DoubleSide })); };
@@ -93,14 +94,14 @@ export function buildViaduct(world, ground, scene) {
   for (const sd of [-1, 1]) for (const f of [.2, .5, .8]) { const s = s0 + (s1 - s0) * f, m = at(s), q = sign('Eberswalder Straße', 5, .55); q.position.copy(P(s, sd * (half(m) + .22), .42)); q.lookAt(q.position.clone().add(new THREE.Vector3(m.ty * sd, 0, m.tx * sd))); scene.add(q); }
 
   // the yellow train
-  const train = new THREE.Group(), yel = new THREE.MeshPhysicalNodeMaterial({ color: '#f0b400', roughness: .35, clearcoat: .6 }), dark = new THREE.MeshStandardNodeMaterial({ color: '#10161a', roughness: .08 }), grey = new THREE.MeshStandardNodeMaterial({ color: '#55585a', roughness: .7 });
+  const train = new THREE.Group(), mat = kitMaterial({ metalness: .3 }), yel = '#e0a000', dark = '#0d1114', grey = '#4b4e50';
   const CAR = 12.6, cars = 6;
   for (let i = 0; i < cars; i++) {
-    const g = new THREE.Group(), b = (w, h, l, x, y, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); };
+    const k = new Kit(), b = (w, h, l, x, y, z, c) => k.box(w, h, l, x, y, z, c);
     b(2.3, 2.15, CAR - .3, 0, 1.75, 0, yel); b(2.05, .22, CAR - .4, 0, 2.92, 0, grey); b(1.7, .12, CAR - .8, 0, 3.08, 0, grey); b(1.9, .6, CAR - 2, 0, .45, 0, grey);
     for (const z of [-4.6, -2.75, -.95, .95, 2.75, 4.6]) { const door = Math.abs(z) === 2.75; for (const x of [-1.152, 1.152]) b(.02, door ? 1.75 : .92, door ? 1.25 : 1.45, x, door ? 1.72 : 2.12, z, dark); if (door) for (const x of [-1.16, 1.16]) { b(.02, 1.85, .06, x, 1.72, z, yel); b(.02, .8, 1.2, x, 1.15, z, yel); } }
-    if (i === 0 || i === cars - 1) { const e = (i ? 1 : -1) * (CAR / 2 - .14); b(2, .95, .04, 0, 2.15, e, dark); for (const x of [-.8, .8]) b(.24, .16, .06, x, 1.05, e, new THREE.MeshStandardNodeMaterial({ color: '#fff', emissive: i ? '#ff2a18' : '#fff3d0', emissiveIntensity: 3 })); }
-    train.add(g);
+    if (i === 0 || i === cars - 1) { const e = (i ? 1 : -1) * (CAR / 2 - .14); b(2, .95, .04, 0, 2.15, e, dark); for (const x of [-.8, .8]) b(.24, .16, .06, x, 1.05, e, i ? '#ff2a18' : '#fff3d0'); }
+    const g = new THREE.Mesh(k.done(), mat); g.castShadow = g.receiveShadow = true; train.add(g);
   }
   scene.add(train);
   const stop = (s0 + s1) / 2 + cars * CAR / 2, end = len - 4;
@@ -109,5 +110,5 @@ export function buildViaduct(world, ground, scene) {
     train.children.forEach((g, i) => { const s = head - i * CAR - CAR / 2; g.visible = s > 6 && s < end; if (!g.visible) return; const m = at(s), a = P(s - 4, m.gap / 2, .02), b = P(Math.min(len - 1, s + 4), m.gap / 2, .02); g.position.addVectors(a, b).multiplyScalar(.5); g.lookAt(a); });
   };
   update(25);
-  return { update, count: Object.fromEntries(Object.entries(bins).map(([k, v]) => [k, v.length])), clear: b => b.h < 9 && b.walls[0][0].some(p => mid.some(m => (m.x - p[0]) ** 2 + (m.y - p[1]) ** 2 < 81)) };
+  return { update, solid, count: Object.fromEntries(Object.entries(bins).map(([k, v]) => [k, v.length])), clear: b => b.h < 9 && b.walls[0][0].some(p => mid.some(m => (m.x - p[0]) ** 2 + (m.y - p[1]) ** 2 < 81)) };
 }

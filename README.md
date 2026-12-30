@@ -6,7 +6,9 @@
 
 Ride a bike through Berlin, right in your browser.
 
-**Status:** just getting started. You can look around the first corner, but not ride yet. The banner is a drawing, not a screenshot. The first area will be around U Eberswalder Straße in Prenzlauer Berg.
+**Status:** just getting started. You can ride around the first corner, U Eberswalder Straße. There are no people or moving cars yet, and no sound. The banner is a drawing; this is the game:
+
+![Riding along Schönhauser Allee under the elevated U2](assets/ride.jpg) The first area will be around U Eberswalder Straße in Prenzlauer Berg.
 
 ## Plan
 
@@ -31,5 +33,7 @@ Inspired by [Ride a bike through New York](https://bikenyc.netlify.app/). This i
 npm install
 npm run dev
 ```
+
+**Controls:** W pedal, A/D steer, S brake, Shift faster, C change view, drag to look around.
 
 Needs a browser with WebGPU. Sources and licences are in [CREDITS.md](CREDITS.md).
