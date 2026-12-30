@@ -1,8 +1,12 @@
-# bikeberlin
+<p align="center">
+  <img src="assets/banner.svg" alt="bikeberlin: a cyclist rides past tenement houses in Prenzlauer Berg while a yellow train crosses the elevated railway" width="100%">
+</p>
+
+<h1><img src="assets/icon.svg" alt="" width="36" height="36" align="top"> bikeberlin</h1>
 
 Ride a bike through Berlin, right in your browser.
 
-**Status:** just getting started. Nothing to ride yet. The first area will be around U Eberswalder Straße in Prenzlauer Berg.
+**Status:** just getting started. Nothing to ride yet, and the banner is a drawing, not a screenshot. The first area will be around U Eberswalder Straße in Prenzlauer Berg.
 
 ## Plan
 
