@@ -7,3 +7,6 @@ dist/
 *.log
 .env
 .env.*
+
+# Aufnahmen des Originals: nur zum lokalen Vergleich
+referenz/
