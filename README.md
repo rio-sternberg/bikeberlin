@@ -6,9 +6,9 @@
 
 Ride a bike through Berlin, right in your browser.
 
-**Status:** just getting started. You can ride around the first corner, U Eberswalder Straße. There are no people or moving cars yet, and no sound. The banner is a drawing; this is the game:
+**Status:** just getting started. You can ride around the first corner, U Eberswalder Straße in Prenzlauer Berg. There are no people or moving cars yet, and no sound. The banner is a drawing; this is the game:
 
-![Riding along Schönhauser Allee under the elevated U2](assets/ride.jpg) The first area will be around U Eberswalder Straße in Prenzlauer Berg.
+![Riding along Schönhauser Allee under the elevated U2](assets/ride.jpg)
 
 ## Plan
 
@@ -16,7 +16,7 @@ Ride a bike through Berlin, right in your browser.
 - A bike you can steer through the streets
 - One street corner finished in full detail first, then the rest of the neighbourhood
 
-## Planned data sources
+## Data sources
 
 - [3D building models (LoD2)](https://gdi.berlin.de/geonetwork/srv/api/records/3c7c49af-00a4-3bcd-bc00-20e7f0f1b7bf), Geoportal Berlin, dl-de/zero-2-0
 - Tree inventory (Baumbestand Berlin), Geoportal Berlin, dl-de/zero-2-0
