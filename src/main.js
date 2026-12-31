@@ -77,11 +77,13 @@ const trees = await buildTrees(world, ground, scene, field);
 const cars = buildCars(world, ground, scene, field, lines);
 const furniture = buildFurniture(world, ground, scene, field, houses.props);
 
+furniture.solid.push(...houses.solid);
 const berlin = buildBerlin({ world, ground, scene, F: field, lines, viaduct, solids: [...trees.solid, ...furniture.solid, ...viaduct.solid] });
 furniture.solid.push(...berlin.solid); furniture.stops.push(...berlin.stops); houses.glow.push(...berlin.glow);
 
 // Fixed views, so every step is compared from the same spot: [eye x, y, height, look x, y, height]
 const VIEWS = {
+  musterhaus: [-47.4, -125.9, 1.8, -69.5, -113.9, 8.3],
   kreuzung: [-14, -62, 1.7, 2, 60, 6],
   kastanien: [-28, -78, 1.7, -110, -196, 5],
   viadukt: [-12, -150, 1.7, -4, -20, 5],
@@ -104,7 +106,7 @@ function sunAt(x, y) { sx.set(0, 1, 0).cross(sunDir).normalize(); sy.copy(sunDir
 }
 const town = buildTownLight({ scene, ground, F: field, lamps: furniture.street, glow: houses.glow, under: viaduct.under });
 // Three times of day. The surroundings that things mirror are drawn once for each.
-const TIMES = [{ name: 'Nachmittag', at: [63, -38], sun: 0xffd9a6, power: 8.5, env: .56, fog: 0xaec2d6, thick: .0013, night: 0, expo: .62, walls: [3.1, 3, 2.85], floor: [1, .93, .84] },
+const TIMES = [{ name: 'Nachmittag', at: [63, -38], sun: 0xffd9a6, power: 8.5, env: .74, fog: 0xaec2d6, thick: .0013, night: 0, expo: .62, walls: [3.1, 3, 2.85], floor: [1, .93, .84] },
   { name: 'Abend', at: [83.5, -62], sun: 0xff9a52, power: 5.2, env: .5, fog: 0xc9a892, thick: .0019, night: .42, expo: .78, walls: [2.1, 1.5, 1.15], floor: [.5, .43, .4] },
   { name: 'Nacht', at: [52, 24], sun: 0x9fb6ff, power: .16, env: 1, fog: 0x15151b, thick: .0034, night: 1, expo: 1.12, walls: [.16, .12, .085], floor: [.14, .1, .07] }];
 let time = 0; const pmrem = new THREE.PMREMGenerator(renderer), envs = [];

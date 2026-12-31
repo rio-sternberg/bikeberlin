@@ -8,6 +8,7 @@ import { night } from './night.js';
 
 import { hash, rng } from './random.js';
 import { DECAL, KIND, SIGNS, decalAtlas, displayAtlas, interiorTable, signAtlas, signUV } from './shops.js';
+import { PHOTO, photoFront, photoMaterial } from './photohouse.js';
 export { hash, rng };
 const C = c => new THREE.Color(c), pick2 = (r, l) => l[r() * l.length | 0];
 
@@ -76,7 +77,7 @@ const TRIM = ['#efe6d2', '#e6dcc8', '#f1ece1', '#d9cfbd'].map(C), FRAME = ['#f2e
 const ROOF = ['#7d4636', '#6b4034', '#565250', '#84503c', '#4d4b4b'].map(C), AWN = ['#5a1f1d', '#24402f', '#b9ae95', '#2a2c2e', '#6f6a5d', '#233247', '#8b8577'].map(C);
 
 export function buildHouses(world, ground, scene) {
-  const q = makeQueries(world), P = parts(), wall = new Quads(), trim = new Quads(), roof = new Quads(), glass = new Quads(), sign = new Quads(), wood = new Quads(), decal = new Quads(), yard = new Quads(), glowing = [], signTex = signAtlas(), decalTex = decalAtlas(), props = {}, shops = (world.shops ?? []).map(([x, y, k, seat]) => ({ x, y, k, seat }));
+  const q = makeQueries(world), P = parts(), wall = new Quads(), trim = new Quads(), roof = new Quads(), glass = new Quads(), sign = new Quads(), wood = new Quads(), decal = new Quads(), yard = new Quads(), glowing = [], photos = {}, solid = [], signTex = signAtlas(), decalTex = decalAtlas(), props = {}, shops = (world.shops ?? []).map(([x, y, k, seat]) => ({ x, y, k, seat }));
   { const q0 = glass.quad; glass.quad = (a, b, c, d, _, ...rest) => q0.call(glass, a, b, c, d, new THREE.Color(a.distanceTo(b) / 10, a.distanceTo(d) / 10, 0), ...rest); } // panes carry their size instead of a colour
   const inst = Object.fromEntries(Object.keys(P).map(k => [k, []]));
   const M = new THREE.Matrix4(), stats = { street: 0, yard: 0, plain: 0, windows: 0, shops: 0 };
@@ -123,6 +124,9 @@ export function buildHouses(world, ground, scene) {
       const uvGlass = () => { const s = Math.floor(r() * 997); return [[s, 0], [s + .999, 0], [s + .999, 1], [s, 1]]; };
 
       rect(wall, 0, W, -.8, 0, socket);
+      const plan = PHOTO[b.id]; if (plan && Math.abs(W - plan.width) < .3 && front) { // a real house from street photos
+        const f = Math.atan2(n.x, n.z); photos[plan.name] ??= new Quads();
+        photoFront(plan, { W, H, pt, soup: photos[plan.name], glass, wood, r, glow: glowing, scene, solid: { push: ([u, z]) => { const o = pt(u, 0, z); solid.push([o.x, -o.z, .4]); } }, basis: new THREE.Matrix4().makeBasis(U, new THREE.Vector3(0, 1, 0), n).setPosition(O), prop: (k, u, z, turn = 0) => { const o = pt(u, 0, z); (props[k] ??= []).push([o.x, -o.z, f + turn]); } }); stats.photo = (stats.photo ?? 0) + 1; continue; }
       const gf = Math.min(gfH, H * .4), nb = Math.max(1, Math.round(W / bayW)), bw = W / nb, topBand = style === 'stuck' ? 1 : .5;
       const nf = Math.max(1, Math.round((H - gf - topBand) / (style === 'neu' || style === 'ddr' ? 3 : 3.75))), fh = (H - gf - topBand) / nf;
       const wh = Math.min(WIN.h, fh - .75), narrow = bw < WIN.w + .5, busy = front && (['primary', 'secondary', 'tertiary'].includes(way.highway) || way.railway || r() < .35);
@@ -238,6 +242,7 @@ export function buildHouses(world, ground, scene) {
       const e = new THREE.Mesh(o.geometry(), m); e.castShadow = cast; e.receiveShadow = true; e.geometry.computeBoundingSphere(); scene.add(e); blocks.push([e, e.geometry.boundingSphere, far]);
     }
   };
+  for (const k in photos) add(photos[k], isStill(photoMaterial(k)));
   add(wall, wallMat); add(trim, trimMat, 260); add(roof, roofMat); add(glass, glassMat, 1e9, false); add(wood, woodMat, 220, false); add(sign, signMat, 260, false); add(decal, decalMat, 90, false); add(yard, yardMat, 120, false);
   const partMat = new THREE.MeshStandardNodeMaterial({ roughness: .72 }), iron = new THREE.MeshStandardNodeMaterial({ roughness: .45, metalness: .3 });
   const FAR = { frame: 190, sill: 90, surround: 170, flat: 150, gable: 170, slab: 260, rail: 130 };
@@ -267,5 +272,5 @@ export function buildHouses(world, ground, scene) {
     const K = { schlot: new Kit(.6).box(.62, 2.2, 1.5, 0, .2, 0, '#7a4636').box(.72, .1, 1.6, 0, 1.3, 0, '#5d5751').tube(new THREE.Vector3(0, 1.3, -.4), new THREE.Vector3(0, 1.75, -.4), .12, '#8d5a44').tube(new THREE.Vector3(0, 1.3, .1), new THREE.Vector3(0, 1.75, .1), .12, '#8d5a44').done(), luke: new Kit(.6).box(.95, 1.35, .14, 0, 0, .04, '#4b4e50').box(.76, 1.14, .16, 0, 0, .045, '#2f3e4a').done(), antenne: new Kit(.5).tube(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 2.6, 0), .025, '#8d9092').box(1.3, .02, .02, 0, 2.4, 0, '#8d9092').box(.02, .02, .6, -.4, 2.4, 0, '#8d9092').box(.02, .02, .5, 0, 2.4, 0, '#8d9092').box(.02, .02, .4, .4, 2.4, 0, '#8d9092').done() };
     const box = new Kit(.6).box(1.5, .17, .2, 0, 0, 0, '#5d4634'); for (let i = 0; i < 26; i++) box.ball(-.7 + i * .056, .13 + r() * .1, (r() - .5) * .16, .05 + r() * .03, '#3d5a2a', 1.2, 1, 1); const bloom = new Kit(.6); for (let i = 0; i < 22; i++) bloom.ball((r() - .5) * 1.4, .18 + r() * .12, (r() - .35) * .2, .032, '#fff'); const pole = new Kit(.6).tube(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 2.05, 0), .02, '#d8d8d4').done(), shade = new Kit(.6).lathe([[1.0, 1.72], [.55, 1.93], [.02, 2.06]], '#fff', 0, 0, 0, 8).done();
     for (const k in K) pool(scene, [[K[k], isStill(kitMaterial()), k === 'schlot']], on[k], k === 'schlot' ? 320 : 150); pool(scene, [[box.done(), isStill(kitMaterial()), false, 'none'], [bloom.done(), isStill(kitMaterial()), false]], on.kasten, 95); pool(scene, [[pole, isStill(kitMaterial()), false, 'none'], [shade, isStill(kitMaterial()), true]], on.schirm, 160); stats.dach = Object.fromEntries(Object.entries(on).map(([k, l]) => [k, l.length])); }
-  return { q, stats, lod, props, glow: glowing };
+  return { q, stats, lod, props, glow: glowing, solid };
 }

@@ -8,6 +8,8 @@
 
 **People:** twelve avatars and ten movements from [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), © 2020 Microsoft, MIT ([licence](public/people/LICENSE.md)). Simplified, resized and recoloured; the cycling movement is our own.
 
+**Real house fronts** (`public/houses`): put together from street photos by [carlheinz on Mapillary](https://www.mapillary.com/app/user/carlheinz), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Straightened, merged and retouched; the pictures in that folder are under the same licence. The photo numbers are in the `.json` file next to each front.
+
 **Engine:** [three.js](https://threejs.org), MIT.
 
 All shop names are invented.
