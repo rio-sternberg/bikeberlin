@@ -53,7 +53,7 @@ function body(v, fine) {
   return mergeGeometries(out);
 }
 
-const COL = l => l.map(c => new THREE.Color(c)), TOPS = COL(['#1b1d21', '#22304a', '#3d4a3a', '#6b2c2a', '#7a6a4e', '#4a4d52', '#8a8f92', '#2c4a4a', '#a8772e', '#14171a', '#5b4a68', '#b9ab90']), PANTS = COL(['#1d2738', '#2b3a55', '#16181b', '#3c3f42', '#5a5040', '#24262a', '#6d7a8c']);
+const COL = l => l.map(c => new THREE.Color(c)), TOPS = COL(['#16181b', '#1d2534', '#2f382d', '#4a2322', '#5f543f', '#383b40', '#6f7477', '#223536', '#7a5a2a', '#101214', '#3c3344', '#94896f', '#1a1c20', '#26282c']), PANTS = COL(['#1d2738', '#2b3a55', '#16181b', '#3c3f42', '#5a5040', '#24262a', '#6d7a8c']);
 
 // Walks, stands and sits happen on the graphics card: every vertex knows its joint, every person their pose.
 function material() {

@@ -5,8 +5,9 @@ import { newell, v3 } from './geo.js';
 import { tex } from './tex.js';
 import { isStill } from './kit.js';
 
-export const hash = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); h ^= h >>> 15; return (Math.imul(h, 2246822519) >>> 0) / 4294967296; };
-export function rng(seed) { let a = hash(seed) * 4294967296 | 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+import { hash, rng } from './random.js';
+import { DECAL, KIND, SIGNS, decalAtlas, interiorTable, signAtlas, signUV } from './shops.js';
+export { hash, rng };
 const C = c => new THREE.Color(c);
 
 // ---- quads and small parts -------------------------------------------------
@@ -49,21 +50,6 @@ function parts() {
   };
 }
 
-// ---- shop signs, all names invented -----------------------------------------
-const NAMES = ['Späti Morgenrot', 'Café Lindenhof', 'Bäckerei Wuttke', 'Salon Zickzack', 'Falafel Zahra', 'Blumen Marlene', 'Buchladen Eule', 'Radwerk 27', 'Bar Nachtfalter', 'Trattoria Olmo',
-  'Optik Klarblick', 'Plattenkiste', 'Eis & Ernst', 'Kiezapotheke', 'Spielwaren Purzel', 'Phở Hoa Mai', 'Zweite Liebe', 'Weinhandel Rebe', 'Kaffee Kranich', 'Döner Doppelstern', 'Nähstube Faden', 'Bio Bohne', 'Tabak Tietze', 'Galerie Leerstand'];
-const SIGN = [['#1c1c1e', '#f4e9cf'], ['#f1ece0', '#24382f'], ['#7c1f24', '#f7e7c6'], ['#1f4a43', '#f3e6c8'], ['#e2b530', '#20201e'], ['#24375c', '#ffffff'], ['#c9472f', '#fff4e2'], ['#dfe3e2', '#a02d2a']];
-function signAtlas() {
-  const c = document.createElement('canvas'); c.width = 2048; c.height = 1536; const g = c.getContext('2d');
-  NAMES.forEach((n, i) => {
-    const x = i % 2 * 1024, y = (i / 2 | 0) * 128, [bg, fg] = SIGN[i * 5 % SIGN.length];
-    g.fillStyle = bg; g.fillRect(x, y, 1024, 128); g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = `${['700', '600 italic', '800', '500'][i % 4].split(' ').reverse().join(' ')} 74px ${['Futura, sans-serif', 'Georgia, serif', '"Helvetica Neue", sans-serif', '"Gill Sans", sans-serif'][i % 4]}`;
-    g.fillText(n, x + 512, y + 68, 940);
-  });
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
-}
-
 // ---- which walls face a street ----------------------------------------------
 const inside = (x, y, r) => { let k = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > y) !== (r[j][1] > y) && x < (r[j][0] - r[i][0]) * (y - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) k = !k; return k; };
 export function makeQueries(world) {
@@ -86,10 +72,10 @@ export function makeQueries(world) {
 // ---- the city's houses -------------------------------------------------------
 const PLASTER = ['#d9c08e', '#d2b183', '#c9beaa', '#cf9f7c', '#b9b5a4', '#e0d2b4', '#a9b0a4', '#c98f74', '#d8cdbb', '#b7a27f', '#c4b9b0', '#aab3b8'].map(C);
 const TRIM = ['#efe6d2', '#e6dcc8', '#f1ece1', '#d9cfbd'].map(C), FRAME = ['#f2efe6', '#eee9dc', '#4a3426', '#39443d'].map(C);
-const ROOF = ['#7d4636', '#6b4034', '#565250', '#84503c', '#4d4b4b'].map(C), AWN = ['#8e2b26', '#2f5a48', '#d3a640', '#2c4468', '#d9d2c2', '#3a3a3a'].map(C);
+const ROOF = ['#7d4636', '#6b4034', '#565250', '#84503c', '#4d4b4b'].map(C), AWN = ['#5a1f1d', '#24402f', '#b9ae95', '#2a2c2e', '#6f6a5d', '#233247', '#8b8577'].map(C);
 
 export function buildHouses(world, ground, scene) {
-  const q = makeQueries(world), P = parts(), wall = new Quads(), trim = new Quads(), roof = new Quads(), glass = new Quads(), sign = new Quads(), wood = new Quads();
+  const q = makeQueries(world), P = parts(), wall = new Quads(), trim = new Quads(), roof = new Quads(), glass = new Quads(), sign = new Quads(), wood = new Quads(), decal = new Quads(), yard = new Quads(), signTex = signAtlas(), decalTex = decalAtlas(), props = {}, shops = (world.shops ?? []).map(([x, y, k, seat]) => ({ x, y, k, seat }));
   const inst = Object.fromEntries(Object.keys(P).map(k => [k, []]));
   const M = new THREE.Matrix4(), stats = { street: 0, yard: 0, plain: 0, windows: 0, shops: 0 };
 
@@ -155,23 +141,39 @@ export function buildHouses(world, ground, scene) {
       rect(wall, 0, W, H - topBand, H, base);
 
       // ground floor
-      const units = busy && W > 3.2 ? Math.max(1, Math.round(W / 4.6)) : 0;
-      if (units) for (let i = 0; i < units; i++) {
-        const uw = W / units, a = i * uw + .42, c = (i + 1) * uw - .42, h = gf - 1.05, name = r() * NAMES.length | 0, sx = name % 2 * .5, sy = 1 - ((name / 2 | 0) + 1) / 12, face = pick(SIGN.map(s => C(s[0])));
-        hole(a, c, .28, h, .32, socket, i * uw, (i + 1) * uw, 0, gf); rect(glass, a, c, .28, h, face, -.28, uvGlass().map(([x, y]) => [x + 2000, y]));
-        const dx = c - 1.05; for (const x of [a, dx - .05, c - .08, a + (dx - a) / 2 - .03]) bar(x, x + .07, .28, h, -.2, face, wood); bar(a, c, h - .55, h - .48, -.2, face, wood); bar(a, dx, .28, .62, -.2, face, wood);
-        bar(a - .12, c + .12, h + .06, h + .74, .1, face, wood); rect(sign, a - .1, c + .1, h + .08, h + .72, C('#fff'), .115, [[sx, sy], [sx + .5, sy], [sx + .5, sy + 1 / 12], [sx, sy + 1 / 12]]); stats.shops++;
-        if (r() < .42) { const y = h + .02, z = 1.35, d = .62; trim.quad(pt(a, y - d, z), pt(c, y - d, z), pt(c, y, .12), pt(a, y, .12), awn); trim.quad(pt(a, y, .11), pt(c, y, .11), pt(c, y - d - .01, z), pt(a, y - d - .01, z), awn.clone().multiplyScalar(.5)); rect(trim, a, c, y - d - .22, y - d, awn, z); }
-      } else {
-        const gate = front && nb > 2 ? nb / 2 | 0 : -1;
-        for (let i = 0; i < nb; i++) {
-          const X0 = i * bw, X1 = X0 + bw, c = (X0 + X1) / 2;
-          if (narrow || gf < 2.9) { rect(wall, X0, X1, 0, gf, socket); continue; }
-          if (i === gate) { hole(c - .85, c + .85, .05, 3.05, .45, socket, X0, X1, 0, gf); const dc = pick(['#4a2f22', '#2c4a3c', '#38424c', '#5a2620'].map(C)); rect(wood, c - .85, c + .85, .05, 2.45, dc, -.42); rect(glass, c - .85, c + .85, 2.45, 3.05, base, -.42, uvGlass()); for (const s of [-1, 1]) for (const y of [.3, 1.35]) bar(c + s * .43 - .3, c + s * .43 + .3, y, y + .85, -.38, dc, wood); bar(c - .03, c + .03, .05, 2.45, -.36, dc, wood); if (style !== 'glatt') put('surround', c, .95, tr); continue; }
-          const h = Math.min(1.75, gf - 1.6); hole(c - WIN.w / 2, c + WIN.w / 2, 1.05, 1.05 + h, WIN.d, socket, X0, X1, 0, gf); rect(glass, c - WIN.w / 2, c + WIN.w / 2, 1.05, 1.05 + h, base, -WIN.d + .03, uvGlass());
-          bar(c - .04, c + .04, 1.05, 1.05 + h, -WIN.d + .09, fr, wood); bar(c - WIN.w / 2, c + WIN.w / 2, 1.05 + h * .68, 1.12 + h * .68, -WIN.d + .09, fr, wood); if (front) put('sill', c, 1.05, tr);
-        }
-      }
+      const face = Math.atan2(n.x, n.z), prop = (k, u, z, turn = 0) => { const o = pt(u, 0, z); if (!q.built(o.x, -o.z)) (props[k] ??= []).push([o.x, -o.z, face + turn]); };
+      const slat = (a, c, y1, y2, zf, zb, col, s = wood) => { rect(s, a, c, y1, y2, col, zf); s.quad(pt(a, y2, zf), pt(c, y2, zf), pt(c, y2, zb), pt(a, y2, zb), col); s.quad(pt(a, y1, zb), pt(c, y1, zb), pt(c, y1, zf), pt(a, y1, zf), col); s.quad(pt(a, y1, zb), pt(a, y1, zf), pt(a, y2, zf), pt(a, y2, zb), col); s.quad(pt(c, y1, zf), pt(c, y1, zb), pt(c, y2, zb), pt(c, y2, zf), col); };
+      const stick = (list, u, y, w, z = .012, l = list[r() * list.length | 0]) => { if (l) rect(decal, u - w / 2, u + w / 2, y, y + w / l.ratio, C('#fff'), z, l.uv); };
+      const scrawl = (X0, X1, much) => { for (let i = 0; i < much; i++) if (X1 - X0 > .5) { const w = Math.min(X1 - X0, .55 + r() * 1.1); stick(DECAL.tag, X0 + w / 2 + r() * (X1 - X0 - w), .5 + r() * 1.3, w); } };
+      const home = (X0, X1) => { const c = (X0 + X1) / 2; if (X1 - X0 < WIN.w + .3 || gf < 2.9) { rect(wall, X0, X1, 0, gf, socket); return; }
+        const h = Math.min(1.75, gf - 1.6); hole(c - WIN.w / 2, c + WIN.w / 2, 1.05, 1.05 + h, WIN.d, socket, X0, X1, 0, gf); rect(glass, c - WIN.w / 2, c + WIN.w / 2, 1.05, 1.05 + h, base, -WIN.d + .03, uvGlass());
+        slat(c - .045, c + .045, 1.05, 1.05 + h, -WIN.d + .09, -WIN.d + .03, fr); slat(c - WIN.w / 2, c + WIN.w / 2, 1.05 + h * .68, 1.12 + h * .68, -WIN.d + .1, -WIN.d + .03, fr); for (const x of [c - WIN.w / 2, c + WIN.w / 2 - .07]) slat(x, x + .07, 1.05, 1.05 + h, -WIN.d + .08, -WIN.d + .03, fr); if (front) { put('sill', c, 1.05, tr); if (r() < .2) stick(DECAL.tag, c + (r() - .5) * .4, .35 + r() * .2, .8); } };
+      const gateBay = (X0, X1) => { const c = (X0 + X1) / 2, w = Math.min(.95, (X1 - X0) / 2 - .3), dc = pick(['#3a251a', '#22362c', '#2c3338', '#451c1a', '#54402c'].map(C)), open = r() < .3 && X1 - X0 > 2.3, side = (a, b) => { rect(wall, a, b, 0, gf, socket); }; void side;
+        if (open) { const d = 7; hole(c - w - .1, c + w + .1, 0, 3.1, d, socket.clone().multiplyScalar(.55), X0, X1, 0, gf); wall.quad(pt(c - w - .1, .01), pt(c + w + .1, .01), pt(c + w + .1, .01, -d), pt(c - w - .1, .01, -d), C('#4a4845')); rect(yard, c - w - .1, c + w + .1, 0, 3.1, C('#fff'), -d + .02, [[0, 0], [1, 0], [1, 1], [0, 1]]); for (const s of [-1, 1]) { const x = c + s * (w + .06); wood.quad(pt(x, .05, -.35), pt(x, .05, -1.35), pt(x, 2.6, -1.35), pt(x, 2.6, -.35), dc); } prop('muell', c + w * .5, -3.5); return; }
+        hole(c - w, c + w, .05, 3.05, .45, socket, X0, X1, 0, gf); rect(wood, c - w, c + w, .05, 2.45, dc, -.42); rect(glass, c - w, c + w, 2.45, 3.05, base, -.42, uvGlass()); slat(c - w, c + w, 2.42, 2.52, -.36, -.42, dc);
+        for (const s of [-1, 1]) { const m = c + s * w / 2, e = w / 2 - .1; for (const [y1, y2] of [[.2, .95], [1.12, 2.3]]) { slat(m - e, m + e, y1, y2, -.39, -.42, dc.clone().multiplyScalar(.85)); slat(m - e + .07, m + e - .07, y1 + .07, y2 - .07, -.375, -.39, dc); } } slat(c - .03, c + .03, .05, 2.45, -.36, -.42, dc); slat(c + .06, c + .09, 1.0, 1.2, -.32, -.4, C('#8d7a4c'));
+        slat(c + w + .12, c + w + .36, 1.3, 1.75, .02, 0, C('#8f8f8b')); for (let i = 0; i < 6; i++) slat(c + w + .15, c + w + .33, 1.35 + i * .06, 1.385 + i * .06, .026, .02, C('#d8d6cc')); if (r() < .75) stick(DECAL.tag, c + (r() - .5) * .5, .7 + r() * .5, .9, -.37); if (r() < .5) stick(DECAL.stick, c - w - .2, 1.2, .3); };
+      const shopBay = (X0, X1, k, seat) => { const K = KIND[k], fc = C(pick(K.frame)), low = fc.clone().multiplyScalar(.8), clad = r() < .3 ? C(pick(['#3b3d3c', '#5b5349', '#6a6f6c', '#7b2f28', '#2f3b38', '#8c8576'])) : socket, a = X0 + .34, c = X1 - .34, w = c - a, h = Math.min(gf - .95, 3.25), id = 2000 + k * 1000 + (r() * 990 | 0), zg = -.3, zf = -.21, empty = k === 16;
+        stats.shops++; hole(a, c, .05, h, .34, clad, X0, X1, 0, gf); rect(wall, a - .03, c + .03, -.02, .05, C('#77736b'), .02); wall.quad(pt(a, .05, .02), pt(c, .05, .02), pt(c, .05, -.34), pt(a, .05, -.34), C('#77736b'));
+        if (empty) { rect(wood, a, c, .05, h, C('#74797a'), -.2); for (let y = .1; y < h - .1; y += .115) slat(a, c, y, y + .045, -.185, -.2, C('#82888a')); const e = Math.min(w - .1, 3.9); stick(DECAL.piece, (a + c) / 2, .35, e, -.178); if (r() < .6) for (let i = 0; i < 3; i++) stick(DECAL.poster, a + .4 + i * .5, 1.55, .42, -.176); return; }
+        const dw = 1.0, dl = r() < .4 ? a + .02 : r() < .7 ? c - dw - .02 : (a + c) / 2 - dw / 2, dr = dl + dw, sill = K.id === 'supermarkt' || K.id === 'mode' ? .18 : .32 + r() * .3, tran = h - .58, hasTran = r() < .7;
+        rect(glass, a, c, .05, h, fc, zg, [[id, 0], [id + .999, 0], [id + .999, 1], [id, 1]]);
+        for (const [x1, x2] of [[a, dl], [dr, c]]) { const L = x2 - x1; if (L < .25) { if (L > .01) slat(x1, x2, .05, h, zf, zg, fc); continue; } slat(x1, x2, .05, sill, zf, zg, low); slat(x1, x2, sill, sill + .06, zf + .05, zg, fc); const m = L > 2.4 ? 2 : 1; for (let i = 0; i <= m; i++) { const x = x1 + (L - .06) * i / m; slat(x, x + .06, sill, h, zf, zg, fc); } }
+        slat(a, c, h - .07, h, zf, zg, fc); if (hasTran) slat(a, c, tran, tran + .06, zf, zg, fc);
+        for (const x of [dl, dr - .09]) slat(x, x + .09, .05, hasTran ? tran : h, zf - .02, zg, fc); slat(dl, dr, .05, .28, zf - .02, zg, low); const hx = r() < .5 ? dl + .13 : dr - .16; slat(hx, hx + .03, .85, 1.45, zf + .05, zf + .02, C('#b9bcbc'));
+        // name above, words and paper on the panes
+        const own = SIGNS.filter(q => q.k === k), S = own[r() * own.length | 0]; if (S) { const sw = Math.min(w, S.letters ? 4.4 : 5), sh = Math.min(sw / 8, gf - h - .3), m = (a + c) / 2, y = h + (gf - .22 - h - sh) / 2 + .02; if (!S.letters) slat(m - sw / 2 - .03, m + sw / 2 + .03, y - .03, y + sh + .03, .13, 0, C('#3a3c3d')); rect(sign, m - sw / 2, m + sw / 2, y, y + sh, C('#fff'), S.letters ? .035 : .134, signUV(S.i)); if (r() < .3) for (const e of [-.3, .3]) slat(m + e * sw, m + e * sw + .05, y + sh + .05, y + sh + .1, .5, 0, C('#1d1e1f')); }
+        const pane = dl - a > c - dr ? [a, dl] : [dr, c], pm = (pane[0] + pane[1]) / 2, pw = pane[1] - pane[0], words = DECAL.word.filter(q => q.k === k); if (pw > 1) { stick(words, pm, 1.55 + r() * .4, Math.min(pw - .25, 1.9), zg + .012); if (r() < .35) stick(DECAL.poster, pane[0] + .35, sill + .15, .4, zg + .012); } if (r() < .55) stick(DECAL.stick, (dl + dr) / 2, .95 + r() * .3, .32, zg + .012); if (r() < .3) scrawl(X0, X0 + 1.2, 1);
+        if (r() < .42) { const l = DECAL.flag.find(q => q.k === k); if (l) { const x = X0 + .16, y = h - .12; for (const e of [0, .05]) { const A = pt(x + e, y, .2), B = pt(x + e, y, .78), D = pt(x + e, y + .58, .78), E = pt(x + e, y + .58, .2); decal.quad(...(e ? [B, A, E, D] : [A, B, D, E]), C('#fff'), l.uv); } slat(x + .012, x + .038, y + .6, y + .63, .8, 0, C('#1d1e1f')); } }
+        if (r() < K.awn) { const aw = pick(AWN), y = h + .02, z = 1.15 + r() * .4, d = .5 + r() * .15, st = r() < .3 ? 9 : 1; for (let i = 0; i < st; i++) { const x1 = a + w * i / st, x2 = a + w * (i + 1) / st, cl = i % 2 ? C('#c9c2b0') : aw; trim.quad(pt(x1, y - d, z), pt(x2, y - d, z), pt(x2, y, .14), pt(x1, y, .14), cl); trim.quad(pt(x1, y, .13), pt(x2, y, .13), pt(x2, y - d - .01, z), pt(x1, y - d - .01, z), cl.clone().multiplyScalar(.45)); rect(trim, x1, x2, y - d - .2, y - d, cl, z); } }
+        // things put out on the pavement
+        const om = (dl + dr) / 2, sd = om > (a + c) / 2 ? -1 : 1; if (/spaeti|supermarkt/.test(K.id)) prop('kisten', pm, .45); if (K.id === 'blumen') { prop('eimerblumen', pm, .5); prop('eimerblumen', pm + .9, .55); } if (K.id === 'mode' && r() < .7) prop('stange', pm, .75); if (K.id === 'rad') for (let i = 0; i < 3; i++) prop('rad', pm - .7 + i * .7, 1); if (K.id === 'cafe' && pw > 1.6) prop('bank', pm, .42);
+        if (/cafe|restaurant|imbiss|baecker|bar/.test(K.id)) { if (r() < .7) { const u = om + sd * .95, z = 1.9 + r() * .5, l = DECAL.board[r() * DECAL.board.length | 0]; if (l && !q.built(pt(u, 0, z).x, -pt(u, 0, z).z)) for (const e of [1, -1]) decal.quad(pt(u - .3 * e, .02, z + e * .22), pt(u + .3 * e, .02, z + e * .22), pt(u + .3 * e, .84, z + e * .02), pt(u - .3 * e, .84, z + e * .02), C('#fff'), l.uv); } if (seat || r() < .2) for (let x = a + .75; x < c - .5; x += 1.62) if (Math.abs(x - om) > .95) prop('tisch', x, 1.25); } };
+      const claim = (X0, X1) => { const o = pt((X0 + X1) / 2, 0); let best = null, cost = 1e9; for (const s of shops) { if (s.used) continue; const vx = s.x - o.x, vz = -s.y - o.z, al = Math.abs(vx * U.x + vz * U.z), dep = -(vx * n.x + vz * n.z); if (al > (X1 - X0) / 2 + 1.3 || dep < -4 || dep > 15) continue; const e = al + Math.abs(dep - 2) * .2; if (e < cost) { cost = e; best = s; } } if (best) best.used = true; return best; };
+      if (front && gf >= 3.2 && W > 3) {
+        const gw = W > 8 ? 2.7 : 0, rest = W - gw, nu = Math.max(1, Math.round(rest / 4.9)), uw = rest / nu, gi = gw ? Math.round(nu / 2) : -1; let x = 0;
+        for (let i = 0; i <= nu; i++) { if (i === gi) { gateBay(x, x + gw); x += gw; } if (i === nu) break; const s = claim(x, x + uw); if (s) shopBay(x, x + uw, s.k, s.seat); else if (busy && r() < .16) shopBay(x, x + uw, r() < .5 ? 16 : 14); else { const m = Math.max(1, Math.round(uw / 2.5)); for (let j = 0; j < m; j++) home(x + uw * j / m, x + uw * (j + 1) / m); if (r() < .3) { const u = x + uw / 2, k = 1 + (r() * 3 | 0); for (let j = 0; j < k; j++) stick(DECAL.poster, u + (j - (k - 1) / 2) * .44, 1.1 + r() * .1, .42); } } x += uw; }
+      } else { for (let i = 0; i < nb; i++) home(i * bw, i * bw + bw); if (!front && r() < .3) scrawl(0, W, 2); }
 
       // mouldings
       if (front && (style === 'stuck' || style === 'saniert')) {
@@ -179,7 +181,7 @@ export function buildHouses(world, ground, scene) {
         if (nf > 2) { const y = gf + (nf - 1) * fh; bar(0, W, y - .08, y + .04, .14, tr); }
         bar(0, W, H - .62, H - .44, .14, tr); bar(0, W, H - .3, H - .16, .42, tr); bar(0, W, H - .16, H, .56, tr);
         if (style === 'stuck') for (let x = .3; x < W - .1; x += .62) bar(x - .09, x + .09, H - .46, H - .3, .38, tr);
-        if (!units) for (let y = .55; y < gf - .4; y += .52) for (let i = 0; i <= nb; i++) { const a = i === 0 ? 0 : i * bw - (bw - WIN.w) / 2 + .2, c = i === nb ? W : i * bw + (bw - WIN.w) / 2 - .2; if (c - a > .1) bar(a, c, y, y + .44, .045, socket, wall); }
+        if (false) for (let y = .55; y < gf - .4; y += .52) for (let i = 0; i <= nb; i++) { const a = i === 0 ? 0 : i * bw - (bw - WIN.w) / 2 + .2, c = i === nb ? W : i * bw + (bw - WIN.w) / 2 - .2; if (c - a > .1) bar(a, c, y, y + .44, .045, socket, wall); }
       } else if (front) { bar(0, W, H - .16, H, .3, C('#77736c')); bar(.12, .24, .2, H - .1, .13, C('#7b7f80')); }
     }
   }
@@ -206,18 +208,20 @@ export function buildHouses(world, ground, scene) {
   const slope = vec2(ray.dot(du).div(du.dot(du).max(1e-4)), ray.dot(dv).div(dv.dot(dv).max(1e-4))).div(into); // movement in pane units per metre of depth
   const lo = mix(vec2(-.7, -.42), vec2(-.12, -.12), shop), hi = mix(vec2(1.7, 1.3), vec2(1.12, 1.12), shop), deep = mix(float(3.4), float(4.6), shop);
   const wallT = mix(lo, hi, step(0, slope)).sub(gu).div(slope.abs().max(1e-4).mul(sgn(slope).add(.0001))), z = min(min(wallT.x, wallT.y), deep).max(0), hit = gu.add(slope.mul(z)), isBack = step(deep.sub(.01), z), isSide = step(wallT.x, wallT.y).mul(isBack.oneMinus()), up01 = step(.5, hit.y), rel = hit.sub(lo).div(hi.sub(lo));
+  const tab = interiorTable(), ku = floor(id.sub(2000).div(1000)).add(.5).div(18).clamp(0, 1), t0 = texture(tab, vec2(ku, .25)), t1 = texture(tab, vec2(ku, .75));
   const h3 = fract(sin(id.mul(39.42)).mul(9341.7)), h4 = fract(sin(id.mul(11.13)).mul(6151.3)), along = mix(rel.x, z.div(deep), isSide);
   const goods = vec2(along.mul(mix(float(9), float(60), h3)), rel.y.mul(6.5)), gc = floor(goods), gf2 = fract(goods), gh = fract(sin(gc.x.mul(12.7).add(gc.y.mul(71.3)).add(id)).mul(4375.85)), item = step(gf2.y, gh.mul(.5).add(.38)).mul(step(.08, gf2.x)).mul(step(gf2.x, .92)).mul(step(.12, gh)).mul(step(rel.y, .8));
-  const goodsCol = mix(mix(vec3(.62, .5, .34), vec3(.5, .16, .1), step(.45, gh)), mix(vec3(.16, .3, .3), vec3(.75, .7, .6), step(.85, gh)), step(.68, gh)), shelfCol = mix(vec3(.2, .13, .08), goodsCol, item).mul(gf2.y.mul(-.35).add(1));
-  const picture = step(.3, rel.x).mul(step(rel.x, .52)).mul(step(.5, rel.y)).mul(step(rel.y, .74)).mul(isBack), plaster = mix(mix(vec3(.62, .56, .46), vec3(.3, .42, .42), step(.6, h3)), vec3(.55, .3, .2), step(.86, h3));
+  const goodsCol = mix(mix(vec3(.62, .5, .34), vec3(.5, .16, .1), step(.45, gh)), mix(vec3(.16, .3, .3), vec3(.75, .7, .6), step(.85, gh)), step(.68, gh)), shelfCol = mix(vec3(.2, .13, .08), mix(goodsCol, vec3(.72, .7, .66).mul(gh.mul(.6).add(.5)), t1.w.mul(.7).mul(shop)), item).mul(gf2.y.mul(-.35).add(1));
+  const picture = step(.3, rel.x).mul(step(rel.x, .52)).mul(step(.5, rel.y)).mul(step(rel.y, .74)).mul(isBack), plaster = mix(mix(mix(vec3(.62, .56, .46), vec3(.3, .42, .42), step(.6, h3)), vec3(.55, .3, .2), step(.86, h3)), t1.xyz, shop);
   const floorC = vec3(.3, .2, .12).mul(step(.06, fract(hit.x.mul(6))).mul(.3).add(.7)), lampSpot = smoothstep(.34, .0, vec2(hit.x.sub(.5).mul(.8), z.div(deep).sub(.5)).length()), ceil = vec3(.7, .67, .6).add(lampSpot.mul(3));
-  const vert = mix(mix(plaster, mix(vec3(.5, .2, .12), vec3(.15, .25, .35), h4), picture), shelfCol, max(shop.mul(max(step(h3, .34), isBack.mul(step(h3, .6)))).mul(step(rel.y, mix(float(.55), float(.86), h4))), shop.oneMinus().mul(step(.72, h4)).mul(isBack))), surf = mix(mix(floorC, ceil, up01), vert, max(isBack, isSide));
-  const lampOn = max(shop, step(.72, h2)), light = mix(float(1).div(z.mul(.75).add(1)).mul(.3), float(.85).sub(z.mul(.06)), lampOn), cover = max(curtain, blind).mul(shop.oneMinus());
+  const vert = mix(mix(plaster, mix(vec3(.5, .2, .12), vec3(.15, .25, .35), h4), picture), shelfCol, max(shop.mul(max(step(h3, t0.x).mul(isBack), step(h4, t0.y).mul(isSide))).mul(step(rel.y, mix(float(.55), float(.86), h4))), shop.oneMinus().mul(step(.72, h4)).mul(isBack))), surf = mix(mix(floorC, ceil, up01), vert, max(isBack, isSide)), frost = shop.mul(step(gu.y, t0.w));
+  const lampOn = max(shop, step(.72, h2)), light = mix(float(1).div(z.mul(.75).add(1)).mul(.3), float(.85).sub(z.mul(.06)).mul(mix(float(1), t0.z, shop)), lampOn), cover = max(max(curtain, blind).mul(shop.oneMinus()), frost);
   const cloth = mix(vec3(.62, .58, .5), vec3(.5, .48, .42), blind);
   glassMat.colorNode = mix(vec3(.012), cloth.mul(mix(float(.95), curtain.mul(.4).add(.6), step(.01, curtain))), cover);
   glassMat.emissiveNode = mix(surf.mul(light).mul(mix(vec3(.8, .9, 1), vec3(1, .78, .5), lampOn)), vec3(0), cover).mul(mix(float(.32), float(.62), shop));
   const woodMat = new THREE.MeshStandardNodeMaterial({ roughness: .5, side: THREE.DoubleSide }); woodMat.colorNode = mix(vec3(vc.dot(vec3(.3, .55, .15))), vc, .72).mul(.8).mul(float(.93).add(noise(5).mul(.16)));
-  const signMat = new THREE.MeshStandardNodeMaterial({ roughness: .45, map: signAtlas() });
+  const signMat = new THREE.MeshStandardNodeMaterial({ roughness: .5, map: signTex, alphaTest: .4 }), decalMat = new THREE.MeshStandardNodeMaterial({ roughness: .75, map: decalTex, alphaTest: .4 });
+  const yardMat = new THREE.MeshBasicNodeMaterial(), yv = uv(), leafy = mx_fractal_noise_float(vec3(yv.x.mul(9), yv.y.mul(11), 3), 3); yardMat.colorNode = mix(mix(vec3(.62, .55, .42), vec3(.05, .07, .09), step(.55, yv.y).mul(step(yv.y, .85)).mul(step(.25, fract(yv.x.mul(3)))).mul(step(fract(yv.x.mul(3)), .7))), mix(vec3(.07, .12, .03), vec3(.3, .32, .08), leafy.add(.5).clamp(0, 1)), smoothstep(.42, .3, yv.y.add(leafy.mul(.25)))).mul(.8);
 
   // Split everything into blocks, so what is behind you or far away costs nothing.
   const CH = 140, blocks = [], ck = (x, z) => Math.round(x / CH) + ',' + Math.round(z / CH);
@@ -230,7 +234,7 @@ export function buildHouses(world, ground, scene) {
       const e = new THREE.Mesh(o.geometry(), m); e.castShadow = cast; e.receiveShadow = true; e.geometry.computeBoundingSphere(); scene.add(e); blocks.push([e, e.geometry.boundingSphere, far]);
     }
   };
-  add(wall, wallMat); add(trim, trimMat, 260); add(roof, roofMat); add(glass, glassMat, 1e9, false); add(wood, woodMat, 220, false); add(sign, signMat, 260, false);
+  add(wall, wallMat); add(trim, trimMat, 260); add(roof, roofMat); add(glass, glassMat, 1e9, false); add(wood, woodMat, 220, false); add(sign, signMat, 260, false); add(decal, decalMat, 90, false); add(yard, yardMat, 120, false);
   const partMat = new THREE.MeshStandardNodeMaterial({ roughness: .72 }), iron = new THREE.MeshStandardNodeMaterial({ roughness: .45, metalness: .3 });
   const FAR = { frame: 190, sill: 90, surround: 170, flat: 150, gable: 170, slab: 260, rail: 130 };
   isStill(partMat); isStill(iron);
@@ -248,5 +252,5 @@ export function buildHouses(world, ground, scene) {
     for (const [m, b, far] of blocks) if (far < 1e8) m.visible = eye.distanceTo(b.center) - b.radius < far;
     for (const { m, parts, far } of pools) { let n = 0; const M = m.instanceMatrix, C = m.instanceColor; for (const p of parts) { const d = eye.distanceTo(p.s.center) - p.s.radius; if (d > far || (d > 30 && !fr.intersectsSphere(p.s))) continue; M.array.set(p.mm, n * 16); C.array.set(p.cc, n * 3); n += p.n; } m.count = n; m.visible = n > 0; M.clearUpdateRanges(); M.addUpdateRange(0, n * 16); C.clearUpdateRanges(); C.addUpdateRange(0, n * 3); M.needsUpdate = C.needsUpdate = true; }
   };
-  return { q, stats, lod };
+  return { q, stats, lod, props };
 }

@@ -49,6 +49,7 @@ sun.shadow.bias = -.0004; sun.shadow.normalBias = .06;
 scene.add(sun, sun.target);
 
 const world = await fetch('/world/world.json').then(r => r.json());
+world.shops = await fetch('/world/shops.json').then(r => r.json());
 const ground = makeGround(world.buildings);
 
 const viaduct = buildViaduct(world, ground, scene);
@@ -59,7 +60,7 @@ const field = makeField(world);
 const { lines } = buildStreets(world, ground, scene, field);
 const trees = await buildTrees(world, ground, scene, field);
 const cars = buildCars(world, ground, scene, field, lines);
-const furniture = buildFurniture(world, ground, scene, field);
+const furniture = buildFurniture(world, ground, scene, field, houses.props);
 
 // Fixed views, so every step is compared from the same spot: [eye x, y, height, look x, y, height]
 const VIEWS = {

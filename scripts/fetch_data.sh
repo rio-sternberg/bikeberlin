@@ -22,3 +22,8 @@ wfs radverkehrsanlagen b_radverkehrsanlagen
 curl -fsS -m 240 -A "bikeberlin-data-script" https://overpass-api.de/api/interpreter --data-urlencode "data=[out:json][timeout:180];
 (way[highway]($LL);way[railway]($LL);way[building]($LL);way[landuse]($LL);way[leisure]($LL);way[bridge]($LL);way[man_made]($LL);
 node[amenity]($LL);node[shop]($LL);node[highway]($LL);node[railway]($LL);node[barrier]($LL);node[advertising]($LL););out body geom;" -o "$RAW/osm.json"
+
+mkdir -p "$RAW/shops"; AT="(around:360,52.5413,13.4122)"
+curl -fsS -m 120 -A "bikeberlin-data-script" https://overpass-api.de/api/interpreter --data-urlencode "data=[out:json][timeout:90];
+(nwr[shop]$AT;nwr[amenity~\"^(cafe|restaurant|bar|pub|fast_food|ice_cream|pharmacy|bank|nightclub|theatre|cinema|doctors|dentist|kindergarten|post_office|biergarten)\$\"]$AT;
+nwr[craft]$AT;nwr[office]$AT;nwr[leisure~\"fitness|adult_gaming\"]$AT;nwr[tourism]$AT;);out center tags;" -o "$RAW/shops/shops.json"
