@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { emissive, float, mix, mrt, normalView, output, pass, renderOutput, smoothstep, vec3, velocity, vec4, screenUV, saturation, rtt } from 'three/tsl';
+import { emissive, float, mix, mrt, normalView, output, pass, renderOutput, smoothstep, vec3, velocity, vec2, vec4, screenUV, saturation, rtt, uniform } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -131,8 +131,16 @@ const col = main.getTextureNode('output'), depth = main.getTextureNode('depth');
 const occ = ao(depth, main.getTextureNode('normal'), camera); occ.resolutionScale = .5; occ.radius.value = 1.1; occ.thickness.value = 1.2; occ.scale.value = 1.25;
 const shade = occ.getTextureNode().r, lit = vec4(col.rgb.mul(mix(vec3(.3, .34, .42).mul(shade.oneMinus()).add(shade), vec3(1), smoothstep(1.4, 3.2, col.rgb.dot(vec3(.33))).mul(.5))), 1);
 small = rtt(lit); setScale();
-const smooth = taau(small, depth, main.getTextureNode('motion'), camera);
-const glow = bloom(vec4(smooth.rgb.min(vec3(3.5)), 1), .07, .35, 1.4);
+const resolve = taau(small, depth, main.getTextureNode('motion'), camera);
+{ // While riding, the last picture is read again between its pixels in every frame. Plain reading blurs a little each time, which adds up to mush; this curve (Catmull-Rom) keeps edges.
+  const old = resolve._historyTextureNode, read = old.sample.bind(old), size = vec2(old.size());
+  old.sample = at => { const p = at.mul(size).toVar(), c = p.sub(.5).floor().add(.5).toVar(), f = p.sub(c).toVar(), w0 = f.mul(f.mul(float(1).sub(f.mul(.5))).sub(.5)).toVar(), w1 = f.mul(f).mul(f.mul(1.5).sub(2.5)).add(1).toVar(), w2 = f.mul(f.mul(float(2).sub(f.mul(1.5))).add(.5)).toVar(), w3 = f.mul(f).mul(f.mul(.5).sub(.5)).toVar(), w = w1.add(w2).toVar(), a = c.sub(1).div(size).toVar(), m = c.add(w2.div(w)).div(size).toVar(), z = c.add(2).div(size).toVar();
+    const k = [w.x.mul(w0.y), w0.x.mul(w.y), w.x.mul(w.y), w3.x.mul(w.y), w.x.mul(w3.y)].map(v => v.toVar()), t = [vec2(m.x, a.y), vec2(a.x, m.y), m, vec2(z.x, m.y), vec2(m.x, z.y)].map(read);
+    return t.reduce((s, v, i) => s.add(v.mul(k[i])), vec4(0)).div(k.reduce((s, v) => s.add(v))).max(0); };
+}
+const seen = resolve.getTextureNode(), crisp = uniform(.55), px = vec2(1).div(vec2(seen.size())), near = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => seen.sample(screenUV.add(px.mul(vec2(x, y)))).rgb), mid = seen.sample(screenUV).rgb;
+const lo = near.reduce((a, b) => a.min(b), mid), hi = near.reduce((a, b) => a.max(b), mid), smooth = vec4(mid.add(mid.sub(near.reduce((a, b) => a.add(b)).mul(.25)).mul(crisp)).clamp(lo, hi), 1);
+const glow = bloom(vec4(mid.min(vec3(3.5)), 1), .07, .35, 1.4);
 const vig = float(1).sub(screenUV.sub(.5).length().pow(2.4).mul(.55));
 const film = renderOutput(vec4(smooth.rgb.min(vec3(9)).add(glow.rgb).mul(vig), 1)), curve = c => c.mul(c).mul(float(3).sub(c.mul(2)));
 pipeline.outputColorTransform = false;
@@ -147,7 +155,7 @@ let then = performance.now();
 // Sharpness follows the machine: fewer pixels when frames take too long, more when there is time to spare.
 const STEPS = [360000, 480000, 620000, 820000, 1100000]; let grade = 2, best = 4, times = [], calm = 0;
 const steady = ms => { if (still || document.hidden || ms > 250) return; times.push(ms); if (times.length < 120) return; const mid = times.sort((a, b) => a - b)[60]; times = []; if (calm-- > 0) return; const to = mid > 19.5 ? grade - 1 : mid < 17.4 && grade < best ? grade + 1 : grade; if (to < 0 || to === grade) return; if (to < grade) best = Math.max(to, 0); grade = to; pixels = STEPS[grade]; setScale(); calm = 1; };
-window.__bb.pipeline = pipeline; window.__bb.timer = () => new THREE.GPUTimer(renderer);
+window.__bb.pipeline = pipeline; window.__bb.crisp = crisp; window.__bb.timer = () => new THREE.GPUTimer(renderer);
 window.__bb.quality = (g, fix = true) => { grade = g; if (fix) calm = 1e9; pixels = STEPS[g]; setScale(); };
 const prof = window.__bb.prof = {}, clock = (n, f) => { const t = performance.now(); f(); const d = performance.now() - t, p = prof[n] ??= [0, 0, 0]; p[0] += d; p[1]++; p[2] = Math.max(p[2], d); };
 renderer.setAnimationLoop(t => {

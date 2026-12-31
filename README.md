@@ -39,6 +39,6 @@ npm install
 npm run dev
 ```
 
-**Controls:** W pedal, A/D steer, S brake, Shift faster, E ring the bell, C change view, N afternoon/evening/night, M sound on/off, H hide help, drag to look around.
+**Controls:** W pedal, A/D steer, S brake (hold at a standstill to go backwards), Shift faster, E ring the bell, C change view, N afternoon/evening/night, M sound on/off, H hide help, drag to look around.
 
 Needs a browser with WebGPU. Sources and licences are in [CREDITS.md](CREDITS.md).

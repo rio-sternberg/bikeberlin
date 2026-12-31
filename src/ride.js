@@ -58,7 +58,7 @@ function makeRider() {
   const q = new THREE.Quaternion(), d = V(), pose = (m, a, b) => { d.subVectors(b, a); const l = d.length(); m.position.copy(a); m.quaternion.copy(q.setFromUnitVectors(UP, d.divideScalar(l))); m.scale.set(1, l / m.userData.len, 1); };
   const joint = (a, b, l0, l1, hint) => { const v = b.clone().sub(a), l = Math.min(v.length(), l0 + l1 - .002); v.normalize(); const x = (l0 * l0 - l1 * l1 + l * l) / (2 * l), h = Math.sqrt(Math.max(0, l0 * l0 - x * x)), n = hint.clone().addScaledVector(v, -hint.dot(v)).normalize(); return a.clone().addScaledVector(v, x).addScaledVector(n, h); };
   const update = (s, first) => {
-    speedo(Math.round(s.v * 3.6));
+    speedo(Math.round(Math.abs(s.v) * 3.6));
     wheels[0].rotation.x = wheels[1].rotation.x = s.roll; crank.rotation.x = s.crank; fork.quaternion.setFromAxisAngle(axis, s.steer); fork.updateMatrix(); body.visible = !first;
     [-1, 1].forEach((sd, i) => {
       const a = s.crank + (sd > 0 ? 0 : Math.PI), ped = V(sd * .135, .29 + Math.cos(a) * .17, -.06 + Math.sin(a) * .17); pedals[i].position.set(0, ped.y, ped.z); const tilt = .12 + Math.sin(a) * .22, ank = ped.clone().add(V(-sd * .02, .1, -.075)), hip = V(sd * .085, .955, -.27), knee = joint(hip, ank, .44, .43, V(sd * .06, .25, 1));
@@ -87,18 +87,18 @@ export function makeRide({ world, ground, scene, camera, F, solids, sunAt, peopl
     #hud .keys{position:absolute;left:50%;top:28px;transform:translateX(-50%);background:#10151bb8;padding:12px 20px;border-radius:12px;font-size:15px;transition:opacity .8s;white-space:nowrap;text-shadow:none}#hud kbd{font:700 13px ui-monospace,monospace;background:#fff;color:#111;border-radius:5px;padding:2px 7px;margin:0 4px 0 12px}#hud kbd:first-child{margin-left:0}
     #hud .src{position:absolute;right:30px;bottom:14px;font-size:11px;opacity:.75}#hud .src a{color:inherit;pointer-events:auto}
     @media(max-width:760px){#hud .keys{white-space:normal;width:80%;line-height:2}#hud .place canvas{width:76px;height:76px}#hud .src{left:28px;right:auto;bottom:6px}}</style>
-    <div class="keys"><kbd>W</kbd>treten<kbd>A</kbd><kbd>D</kbd>lenken<kbd>S</kbd>bremsen<kbd>Shift</kbd>schneller<kbd>E</kbd>klingeln<kbd>C</kbd>Ansicht<kbd>N</kbd>Tag/Nacht<kbd>M</kbd>Ton<kbd>H</kbd>Hilfe</div>
+    <div class="keys"><kbd>W</kbd>treten<kbd>A</kbd><kbd>D</kbd>lenken<kbd>S</kbd>bremsen, halten: rückwärts<kbd>Shift</kbd>schneller<kbd>E</kbd>klingeln<kbd>C</kbd>Ansicht<kbd>N</kbd>Tag/Nacht<kbd>M</kbd>Ton<kbd>H</kbd>Hilfe</div>
     <div class="place"><canvas width="224" height="224"></canvas><div><b></b><small></small></div></div><div class="kmh"><span>0</span><small>km/h</small></div>
     <div class="src">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> · Geoportal Berlin</div>`; ui.id = 'hud'; document.body.append(ui);
   const $ = q => ui.querySelector(q), keys = $('.keys'), kmh = $('.kmh span'), name = $('b'), sub = $('.place small'), map = $('canvas').getContext('2d');
   const plan = document.createElement('canvas'), Z = 2.2, H = 340; plan.width = plan.height = H * 2 * Z; { const g = plan.getContext('2d'); g.fillStyle = '#28323c'; g.fillRect(0, 0, plan.width, plan.height); g.lineCap = g.lineJoin = 'round'; for (const w of world.ways) { const car = /^(primary|secondary|tertiary|residential)$/.test(w.t.highway), u = w.t.railway === 'subway' && w.t.bridge; if (!car && !u) continue; g.strokeStyle = u ? '#f0b400' : '#e8edf2'; g.lineWidth = (u ? 3 : w.t.highway === 'residential' ? 7 : 11) * Z / 1.6; g.beginPath(); w.p.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo']((x + H) * Z, (H - y) * Z)); g.stroke(); } }
   let tick = 0, moved = 0;
   const hud = dt => {
-    kmh.textContent = Math.round(s.v * 3.6); if ((tick -= dt) < 0) { tick = .25; const [a, b] = nearest(); name.textContent = a?.[0] ?? ''; sub.textContent = s.hint || (b && b[1] < 28 ? `Ecke ${b[0]}` : 'Prenzlauer Berg'); }
+    kmh.textContent = Math.round(Math.abs(s.v) * 3.6); if ((tick -= dt) < 0) { tick = .25; const [a, b] = nearest(); name.textContent = a?.[0] ?? ''; sub.textContent = s.hint || (b && b[1] < 28 ? `Ecke ${b[0]}` : 'Prenzlauer Berg'); }
     map.save(); map.clearRect(0, 0, 224, 224); map.translate(112, 112); map.rotate(s.a - Math.PI / 2); map.scale(.85, .85); map.drawImage(plan, -(s.x + H) * Z, -(H - s.y) * Z); map.restore(); map.fillStyle = '#ff5a36'; map.strokeStyle = '#fff'; map.lineWidth = 3; map.beginPath(); map.moveTo(112, 96); map.lineTo(123, 125); map.lineTo(112, 118); map.lineTo(101, 125); map.closePath(); map.fill(); map.stroke();
   };
 
-  const CODE = { KeyW: 'go', ArrowUp: 'go', KeyS: 'stop', ArrowDown: 'stop', Space: 'stop', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'fast', ShiftRight: 'fast' };
+  const CODE = { KeyW: 'go', ArrowUp: 'go', KeyS: 'stop', ArrowDown: 'stop', Space: 'hold', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'fast', ShiftRight: 'fast' };
   addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey) return; const k = CODE[e.code]; if (k) { key.add(k); e.preventDefault(); } else if (e.code === 'KeyC' && !e.repeat) { s.first = !s.first; snap = true; } else if (e.code === 'KeyH' && !e.repeat) keys.style.opacity = keys.style.opacity === '0' ? 1 : 0; });
   addEventListener('keyup', e => key.delete(CODE[e.code])); addEventListener('blur', () => key.clear());
   let drag = null, snap = true; addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; }); addEventListener('pointerup', () => { drag = null; }); addEventListener('pointermove', e => { if (!drag) return; s.yaw = clamp(s.yaw - (e.clientX - drag[0]) * .005, -2.6, 2.6); s.tilt = clamp(s.tilt - (e.clientY - drag[1]) * .004, -.5, .9); drag = [e.clientX, e.clientY]; });
@@ -112,16 +112,18 @@ export function makeRide({ world, ground, scene, camera, F, solids, sunAt, peopl
     const d = Math.hypot(x, y); if (d > 300) return [-x / d, -y / d, d - 300]; return null;
   };
   const eye = V(), aim = V(), p = V(), back = V(), eul = new THREE.Euler(0, 0, 0, 'YXZ');
-  const step = dt => {
-    const go = key.has('go'), stop = key.has('stop'), fast = key.has('fast'), top = fast ? 8.6 : 6.1;
-    if (stop) s.v = Math.max(0, s.v - 5.2 * dt); else if (go && s.v < top) s.v += (fast ? 2.1 : 1.6) * (1 - (s.v / top) ** 3) * dt + .02 * dt; else s.v = Math.max(0, s.v - (.16 + .012 * s.v * s.v) * dt);
-    s.v = Math.max(0, s.v - Math.sin(s.pitch) * 9.81 * .5 * dt * (s.v > .3 ? 1 : 0));
+  let rest = 0; const step = dt => {
+    const go = key.has('go'), back = key.has('stop'), stop = back || key.has('hold'), fast = key.has('fast'), top = fast ? 8.6 : 6.1;
+    // S brakes; held on at a standstill it walks the bike backwards. Space only ever brakes.
+    rest = s.v === 0 && back ? rest + dt : back ? rest : 0;
+    if (s.v < 0) s.v = back && !go ? Math.max(-1.4, s.v - 1.3 * dt) : Math.min(0, s.v + (stop || go ? 5.2 : 1.6) * dt); else if (back && rest > .25 && !go) s.v = -.02; else if (stop) s.v = Math.max(0, s.v - 5.2 * dt); else if (go && s.v < top) s.v += (fast ? 2.1 : 1.6) * (1 - (s.v / top) ** 3) * dt + .02 * dt; else s.v = Math.max(0, s.v - (.16 + .012 * s.v * s.v) * dt);
+    if (s.v > .3) s.v = Math.max(0, s.v - Math.sin(s.pitch) * 9.81 * .5 * dt);
     const want = ((key.has('left') ? 1 : 0) - (key.has('right') ? 1 : 0)) * lerp(.62, .085, clamp(s.v / 7, 0, 1) ** .6); s.steer = damp(s.steer, want, 5, dt); const turn = s.v * Math.tan(s.steer) / 1.06; s.a += turn * dt; s.lean = damp(s.lean, Math.atan(s.v * turn / 9.81), 7, dt);
     s.x += Math.cos(s.a) * s.v * dt; s.y += Math.sin(s.a) * s.v * dt; s.hint = Math.hypot(s.x, s.y) > 292 ? 'Hier endet die Karte' : '';
-    for (let i = 0; i < 3; i++) { const h = hit(s.x, s.y); if (!h) break; s.x += h[0] * h[2]; s.y += h[1] * h[2]; const into = -(Math.cos(s.a) * h[0] + Math.sin(s.a) * h[1]); if (into > 0) { const side = Math.sign(Math.cos(s.a) * h[1] - Math.sin(s.a) * h[0]); s.a += side * Math.min(.05, into * s.v * dt * .9); s.v *= 1 - Math.min(1, into * into * dt * 16); } }
+    for (let i = 0; i < 3; i++) { const h = hit(s.x, s.y); if (!h) break; s.x += h[0] * h[2]; s.y += h[1] * h[2]; const into = -(Math.cos(s.a) * h[0] + Math.sin(s.a) * h[1]) * (s.v < 0 ? -1 : 1); if (into > 0 && s.v < 0) s.v *= 1 - Math.min(1, into * into * dt * 16); else if (into > 0) { const side = Math.sign(Math.cos(s.a) * h[1] - Math.sin(s.a) * h[0]); s.a += side * Math.min(.05, into * s.v * dt * .9); s.v *= 1 - Math.min(1, into * into * dt * 16); } }
     const cx = Math.cos(s.a), cy = Math.sin(s.a), hf = road(s.x + cx * .55, s.y + cy * .55), hr = road(s.x - cx * .5, s.y - cy * .5), was = s.h; s.h = damp(s.h, (hf + hr) / 2, 16, dt); s.pitch = damp(s.pitch, Math.atan2(hf - hr, 1.05), 12, dt); s.bump = damp(s.bump, (s.h - was) * -.6, 9, dt);
-    const on = F.dirAt(s.x, s.y)[2] || F.roadAt(s.x, s.y) > 0 ? 1 : .25, shake = on * Math.min(1, s.v / 5) * .0035 * (Math.sin(s.roll * 23) + Math.sin(s.roll * 37 + 1));
-    s.roll += s.v * dt / WHEEL; if (go && !stop) s.crank += Math.max(1.6, s.v / WHEEL * .52) * dt;
+    const on = F.dirAt(s.x, s.y)[2] || F.roadAt(s.x, s.y) > 0 ? 1 : .25, shake = on * Math.min(1, Math.abs(s.v) / 5) * .0035 * (Math.sin(s.roll * 23) + Math.sin(s.roll * 37 + 1));
+    s.roll += s.v * dt / WHEEL; if (go && !stop && s.v >= 0) s.crank += Math.max(1.6, s.v / WHEEL * .52) * dt;
     if (s.v > 1.5 && (moved += dt) > 6 && moved < 6 + dt * 2) keys.style.opacity = 0;
     if (!drag) { s.yaw = damp(s.yaw, 0, s.v > .5 ? 1.6 : 0, dt); s.tilt = damp(s.tilt, 0, s.v > .5 ? 1.6 : 0, dt); }
 
