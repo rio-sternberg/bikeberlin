@@ -4,6 +4,7 @@ import { cameraPosition, mat3, roughness, Fn, If, Loop, float, floor, ivec2, max
 
 // One number for the whole town: 0 = afternoon, 1 = night. Windows, signs, lamps and cars all listen to it.
 export const night = uniform(0).setGroup(renderGroup);
+export const sunWay = uniform(new THREE.Vector3(0, 1, 0)).setGroup(renderGroup); // towards the sun
 export const LAMP = new THREE.Color(1, .66, .34);
 
 // Hundreds of street lamps and shop windows in one light. Each spot on the map knows its four nearest lamps;

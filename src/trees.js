@@ -1,9 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { attribute, float, mix, mx_noise_float, normalMap, positionLocal, positionWorld, sin, texture, time, uv, vec2, vec3 } from 'three/tsl';
+import { attribute, cameraPosition, step, float, mix, mx_noise_float, normalMap, positionLocal, positionWorld, sin, texture, time, uv, vec2, vec3 } from 'three/tsl';
 import { tex } from './tex.js';
 import { rng } from './facade.js';
 import { isStill, Slots, setCount, instanced } from './kit.js';
-import { night } from './night.js';
+import { night, sunWay } from './night.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0);
 
@@ -41,10 +41,10 @@ function wood(segs, maxDepth, thin = 1) {
 
 function leaves({ twigs, r }, per, size) {
   const p = [], n = [], u = [], c = [], ix = [], mid = V(0, 6, 0);
-  for (const [b, d] of twigs) for (let k = 0; k < per || (per < 1 && k < 1 && r() < per); k++) {
+  for (const [b, d] of twigs) for (let k = 0, all = Math.floor(per) + (r() < per % 1 ? 1 : 0); k < all; k++) {
     const s = size * (.7 + r() * .6), o = b.clone().add(V(r() - .5, r() - .6, r() - .5).multiplyScalar(.75)), x = V(r() - .5, (r() - .5) * .7, r() - .5).normalize(), y = d.clone().multiplyScalar(.5).add(V(r() - .5, r() - .8, r() - .5)).cross(x).cross(x).normalize().multiplyScalar(-1), i = p.length / 3;
-    const nn = o.clone().sub(mid).normalize().multiplyScalar(.75).add(V(0, .45, 0)).add(new THREE.Vector3().crossVectors(x, y).multiplyScalar(.25)).normalize(), cell = r() * 4 | 0, cu = cell % 2 * .5, cv = (cell >> 1) * .5, warm = r(), lum = .72 + r() * .5;
-    for (const [q, w] of [[-.5, 0], [.5, 0], [.5, 1], [-.5, 1]]) { p.push(o.x + (x.x * q + y.x * w) * s, o.y + (x.y * q + y.y * w) * s, o.z + (x.z * q + y.z * w) * s); n.push(nn.x, nn.y, nn.z); u.push(cu + (q + .5) * .5, cv + w * .5); c.push(warm, lum, 0); }
+    const nn = o.clone().sub(mid).normalize().multiplyScalar(.75).add(V(0, .45, 0)).add(new THREE.Vector3().crossVectors(x, y).multiplyScalar(.25)).normalize(), cell = r() * 4 | 0, cu = cell % 2 * .5, cv = (cell >> 1) * .5, warm = r(), thin = r(), lum = .72 + r() * .5;
+    for (const [q, w] of [[-.5, 0], [.5, 0], [.5, 1], [-.5, 1]]) { p.push(o.x + (x.x * q + y.x * w) * s, o.y + (x.y * q + y.y * w) * s, o.z + (x.z * q + y.z * w) * s); n.push(nn.x, nn.y, nn.z); u.push(cu + (q + .5) * .5, cv + w * .5); c.push(warm, lum, thin); }
     ix.push(i, i + 1, i + 2, i, i + 2, i + 3);
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); g.setAttribute('tone', new THREE.Float32BufferAttribute(c, 3)); g.setIndex(ix); return g;
@@ -58,22 +58,22 @@ async function sprays() {
   for (let i = 0; i < q.data.length; i += 4) { const l = (q.data[i] + q.data[i + 1]) / 2; q.data[i] = q.data[i + 1] = q.data[i + 2] = Math.min(255, l * 1.15); q.data[i + 3] = m[i]; } x.putImageData(q, 0, 0);
   const box = []; for (let k = 0; k < 6; k++) { const X = (k % 3) * S / 3 | 0, Y = (k / 3 | 0) * S / 2 | 0; let x0 = 1e9, x1 = 0, y0 = 1e9, y1 = 0; for (let j = Y; j < Y + S / 2; j += 3) for (let i = X; i < X + S / 3 - 1; i += 3) if (m[(j * S + i) * 4] > 128) { x0 = Math.min(x0, i); x1 = Math.max(x1, i); y0 = Math.min(y0, j); y1 = Math.max(y1, j); } if (x1 > x0) box.push([x0, y0, x1 - x0, y1 - y0]); }
   const out = document.createElement('canvas'); out.width = out.height = 1024; const g = out.getContext('2d'), r = rng('spray');
-  for (let c = 0; c < 4; c++) { g.save(); g.beginPath(); g.rect(c % 2 * 512, (c >> 1) * 512, 512, 512); g.clip(); g.translate(c % 2 * 512 + 256, (c >> 1) * 512 + 512); g.strokeStyle = '#6b5a48'; g.lineWidth = 5; g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(30 * (c - 1.5), -230, 0, -430); g.stroke();
-    for (let i = 0; i < 13; i++) { const t = .12 + i / 13 * .8, [a, b, w, h] = box[r() * box.length | 0], s = (105 + r() * 50) / h, sd = i % 2 ? 1 : -1; g.save(); g.translate(sd * 8, -t * 440); g.rotate(sd * (.5 + r() * .9)); g.filter = `brightness(${.75 + r() * .4})`; g.drawImage(cut, a, b, w, h, -w * s / 2, -h * s, w * s, h * s); g.restore(); } g.restore(); }
+  for (let c = 0; c < 4; c++) { g.save(); g.beginPath(); g.rect(c % 2 * 512, (c >> 1) * 512, 512, 512); g.clip(); g.translate(c % 2 * 512 + 256, (c >> 1) * 512 + 512); g.strokeStyle = '#6b5a48'; g.lineWidth = 4; g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(30 * (c - 1.5), -230, 0, -430); g.stroke();
+    for (let i = 0; i < 19; i++) { const t = .08 + i / 19 * .88, [a, b, w, h] = box[r() * box.length | 0], s = (66 + r() * 34) / h, sd = i % 2 ? 1 : -1; g.save(); g.translate(sd * 8, -t * 440); g.translate(sd * r() * 95, r() * 30); g.rotate(sd * (.3 + r() * 1.5)); g.filter = `brightness(${.75 + r() * .4})`; g.drawImage(cut, a, b, w, h, -w * s / 2, -h * s, w * s, h * s); g.restore(); } g.restore(); }
   const t = new THREE.CanvasTexture(out); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 
 const KIND = { Tilia: 0, Acer: 1, Aesculus: 2, Platanus: 3, Robinia: 4, Populus: 4, Fraxinus: 4 };
-const TONE = [['#d7a51c', '#8f8a2a'], ['#d9711c', '#c23a17'], ['#a8641f', '#7d5a22'], ['#c79a35', '#7f8238'], ['#d8bd3a', '#97a03c'], ['#b98f2a', '#86802e']].map(p => p.map(c => new THREE.Color(c)));
+const TONE = [['#dba820', '#8f9430'], ['#dc9a24', '#c4581c'], ['#b8762a', '#8a7a30'], ['#cfa03a', '#808a3c'], ['#dcc040', '#93a340'], ['#c79c30', '#86883a']].map(p => p.map(c => new THREE.Color(c)));
 
 export async function buildTrees(world, ground, scene, F) {
   const map = await sprays(), spec = [{ spread: .85, sparse: .95 }, { spread: 1, sparse: .85 }, { spread: 1.05, sparse: .9 }, { spread: 1.1, sparse: .75 }, { spread: .75, sparse: .8, up: .5 }, { spread: .8, sparse: .85 }];
   const bark = new THREE.MeshStandardNodeMaterial({ roughness: .95 }); bark.colorNode = texture(tex('bark_c'), uv().mul(vec2(1, 1))).rgb.mul(.55).mul(float(1).add(mx_noise_float(positionWorld.mul(1.5)).mul(.2))); bark.normalNode = normalMap(texture(tex('bark_n'), uv()), vec2(1.2));
   const kinds = spec.map((s, i) => {
-    const t = grow('baum' + i, s), near = [wood(t.segs, 4), leaves(t, 6, .62)], far = [wood(t.segs, 2, 1.2), leaves(t, 1, 1.45)];
+    const t = grow('baum' + i, s), near = [wood(t.segs, 4), leaves(t, 7, .7)], far = [wood(t.segs, 3, 1.35), leaves(t, 1.4, 1.35)];
     const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 1, alphaTest: .4, envMapIntensity: .5 }), tone = attribute('tone', 'vec3'), px = texture(map, uv()), [a, b] = TONE[i];
     const patch = mx_noise_float(positionWorld.mul(.35)).mul(.5).add(tone.x).clamp(0, 1), col = mix(vec3(a.r, a.g, a.b), vec3(b.r, b.g, b.b), patch.pow(1.6));
-    m.colorNode = col.mul(px.r.mul(1.25)).mul(tone.y); m.opacityNode = px.a; m.emissiveNode = col.mul(px.r).mul(.16).mul(night.mul(-.97).add(1)); // light through the leaves
+    m.colorNode = col.mul(px.r.mul(1.25)).mul(tone.y); const bare = mx_noise_float(vec3(positionWorld.x, positionWorld.z, 0).mul(.045)).mul(.45).add(mx_noise_float(positionWorld.mul(.5)).mul(.3)).add(.86), back = positionWorld.sub(cameraPosition).normalize().dot(sunWay).max(0).pow(4); m.opacityNode = px.a.mul(step(tone.z, bare)); m.emissiveNode = col.mul(px.r).mul(back.mul(1.1).add(.17)).mul(night.mul(-.97).add(1)); // light through the leaves
     const p = positionLocal; m.positionNode = p.add(vec3(sin(time.mul(1.7).add(p.x.mul(.8)).add(p.y)), sin(time.mul(2.3).add(p.z)).mul(.5), sin(time.mul(1.4).add(p.z.mul(.7)))).mul(.022));
     return { near, far, m, list: [] };
   });

@@ -16,7 +16,7 @@ import { buildPeople } from './people.js';
 import { buildTraffic } from './traffic.js';
 import { makeSound } from './sound.js';
 import { makeRide } from './ride.js';
-import { buildTownLight, night, nightDome } from './night.js';
+import { buildTownLight, night, nightDome, sunWay } from './night.js';
 
 const bar = v => { const e = document.getElementById('bar'); if (e) e.style.transform = `scaleX(${v})`; }; bar(.05);
 const renderer = new THREE.WebGPURenderer({ antialias: false });
@@ -99,7 +99,7 @@ const TIMES = [{ name: 'Nachmittag', at: [63, -38], sun: 0xffd9a6, power: 8.5, e
 let time = 0; const pmrem = new THREE.PMREMGenerator(renderer), envs = [];
 function setTime(i) {
   const t = TIMES[time = i]; sunDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(t.at[0]), THREE.MathUtils.degToRad(t.at[1])); if (i < 2) sky.sunPosition.value.copy(sunDir); sky.visible = i < 2; dome.visible = i === 2; mirror[0].setRGB(...t.walls); mirror[1].setRGB(...t.floor);
-  if (!envs[i]) { skyScene.add(sky, dome); envs[i] = pmrem.fromScene(skyScene).texture; } scene.add(sky, dome); scene.environment = envs[i]; scene.environmentIntensity = t.env; scene.fog.color.set(t.fog); scene.fog.density = t.thick; sun.color.set(t.sun); sun.intensity = t.power; night.value = t.night; renderer.toneMappingExposure = t.expo; sunAt(ride?.state.x ?? camera.position.x, ride?.state.y ?? -camera.position.z);
+  if (!envs[i]) { skyScene.add(sky, dome); envs[i] = pmrem.fromScene(skyScene).texture; } scene.add(sky, dome); scene.environment = envs[i]; scene.environmentIntensity = t.env; scene.fog.color.set(t.fog); scene.fog.density = t.thick; sun.color.set(t.sun); sun.intensity = t.power; night.value = t.night; sunWay.value.copy(sunDir); renderer.toneMappingExposure = t.expo; sunAt(ride?.state.x ?? camera.position.x, ride?.state.y ?? -camera.position.z);
 }
 bar(.28); await new Promise(r => setTimeout(r));
 const people = buildPeople({ world, ground, scene, F: field, lines, solids: [...trees.solid, ...furniture.solid, ...viaduct.solid], tables: furniture.tables, stops: furniture.stops });

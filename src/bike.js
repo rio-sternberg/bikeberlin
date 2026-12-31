@@ -22,9 +22,9 @@ export function frameKit(color, k = new Kit()) {
 export function forkKit(color, k = new Kit()) {
   for (const s of [-1, 1]) k.path([V(s * .045, WHEEL, FRONT), V(s * .045, .55, .465), V(s * .03, .73, .4)], .011, color, 10);
   k.tube(V(0, .72, .4), V(0, 1.0, .3), .014, MET); k.tube(V(0, 1.0, .3), V(0, 1.03, .36), .016, BLK);
-  k.path([V(-.31, 1.05, .2), V(-.2, 1.055, .3), V(-.06, 1.035, .36), V(0, 1.033, .365), V(.06, 1.035, .36), V(.2, 1.055, .3), V(.31, 1.05, .2)], .0125, BLK, 40);
+  k.path([V(-.31, 1.05, .2), V(-.2, 1.055, .3), V(-.06, 1.035, .36), V(0, 1.033, .365), V(.06, 1.035, .36), V(.2, 1.055, .3), V(.31, 1.05, .2)], .0125, '#a9adb0', 40); for (const s of [-1, 1]) k.tube(V(s * .135, 1.046, .334), V(s * .165, 1.051, .319), .019, '#2a2c2e').tube(V(s * .2, 1.055, .3), V(s * .212, 1.056, .292), .0205, '#2a2c2e');
   for (const s of [-1, 1]) { k.tube(V(s * .225, 1.056, .283), V(s * .325, 1.049, .185), .0175, RUB, .0175, 14); k.path([V(s * .15, 1.045, .345), V(s * .21, 1.035, .345), V(s * .31, 1.03, .25)], .005, MET, 12, 6); k.path([V(s * .13, 1.04, .35), V(s * .08, 1.0, .47), V(0, .86, .44)], .0035, BLK, 16, 5); }
-  k.ball(-.12, 1.075, .345, .026, '#c79a3a', 1, .8, 1); k.box(.075, .012, .055, 0, 1.066, .355, BLK, -.35); k.tube(V(0, .93, .41), V(0, .93, .47), .035, BLK, .04, 16);
+  k.ball(-.12, 1.075, .345, .026, '#c79a3a', 1, .8, 1); k.tube(V(0, .93, .41), V(0, .93, .47), .035, BLK, .04, 16);
   const p = []; for (let i = 0; i <= 10; i++) { const a = -.5 + 1.9 * i / 10; p.push(V(0, WHEEL + Math.cos(a) * .37, FRONT - Math.sin(a) * .37)); } k.path(p, .014, BLK); return k;
 }
 export function parkedBike(color) { const k = frameKit(color, new Kit(.45)); forkKit(color, k); wheelKit(k, WHEEL, REAR, 12); wheelKit(k, WHEEL, FRONT, 12); k.tube(V(0, .29, -.06), V(.09, .14, .02), .009, MET).tube(V(0, .29, -.06), V(-.09, .44, -.14), .009, MET); k.tube(V(.05, .3, -.1), V(.16, .01, -.2), .008, BLK); return k.done(); }

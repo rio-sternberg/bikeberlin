@@ -3,6 +3,8 @@ import { attribute, float, mx_noise_float, positionLocal, vec3 } from 'three/tsl
 import { Kit, V, kitMaterial } from './kit.js';
 import { FRONT, REAR, WHEEL, forkKit, frameKit, wheelKit } from './bike.js';
 import { KERB } from './street.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { cap, ell, melt, sculpt, slab } from './sculpt.js';
 
 const { clamp, damp, lerp } = THREE.MathUtils, UP = V(0, 1, 0), CREAM = '#cfc5a8';
 
@@ -10,6 +12,7 @@ function makeRider() {
   const metal = kitMaterial(), cloth = new THREE.MeshStandardNodeMaterial({ roughness: .92, side: THREE.DoubleSide }), p = positionLocal;
   const weave = mx_noise_float(p.mul(420)).mul(.1), fold = mx_noise_float(p.mul(vec3(14, 7, 14))).mul(.24); cloth.colorNode = attribute('color', 'vec3').mul(float(1).add(weave).add(fold));
   const root = new THREE.Group(); root.rotation.order = 'YXZ';
+  const glove = {}, leather = new THREE.MeshStandardNodeMaterial({ roughness: .62 }); leather.colorNode = attribute('color', 'vec3').mul(mx_noise_float(p.mul(900)).mul(.22).add(mx_noise_float(p.mul(120)).mul(.16)).add(1));
   const mesh = (kit, mat, to = root) => { const m = new THREE.Mesh(kit.done(), mat); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; to.add(m); return m; };
   mesh(frameKit(CREAM), metal);
   const piv = V(0, 1, .3), axis = V(0, .28, -.1).normalize(), fork = new THREE.Group(); fork.position.copy(piv); root.add(fork);
@@ -21,12 +24,22 @@ function makeRider() {
   // gloves wrapped around the grips
   const hands = new THREE.Group(); fork.add(hands); const wrist = [];
   for (const s of [-1, 1]) {
-    const k = new Kit(1.2), g = V(s * .272, 1.053, .237).sub(piv), t = V(s * .7, -.04, -.7).normalize(), f = V(s * .7, 0, .7), u = V(0, 1, 0), at = (a, b, c) => g.clone().addScaledVector(t, a).addScaledVector(f, b).addScaledVector(u, c), L = '#2b211b', S = '#3a2d24';
-    for (let i = 0; i < 4; i++) { const o = -.036 + i * .0235, r = [.0108, .0114, .0112, .0098][i]; k.path([at(o, -.028, .03), at(o, .0, .038), at(o, .026, .03), at(o, .04, .006), at(o, .031, -.02), at(o, .008, -.028)], r, L, 22, 10); k.add(new THREE.SphereGeometry(r * 1.12, 12, 8).scale(1, .75, 1).translate(...at(o, .002, .0395)), S); }
-    k.path([at(-.05, -.05, .012), at(-.062, -.02, .02), at(-.058, .012, .012), at(-.052, .03, -.004)], .0128, L, 18, 10);
-    const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(t, u, t.clone().cross(u))); k.add(new THREE.SphereGeometry(1, 22, 16).scale(.052, .0205, .05).applyQuaternion(q).translate(...at(-.002, -.045, .022)), L); k.add(new THREE.SphereGeometry(1, 16, 12).scale(.03, .006, .026).applyQuaternion(q).translate(...at(0, -.045, .0405)), S);
-    k.tube(at(-.002, -.075, .018), at(-.004, -.125, .012), .034, L, .037, 20).tube(at(-.004, -.12, .012), at(-.004, -.132, .011), .039, S, .039, 20); mesh(k, cloth, hands); wrist.push(at(-.004, -.12, .012));
+    const g = V(s * .272, 1.053, .237).sub(piv), t = V(s * .7, -.04, -.7).normalize(), f = V(s * .7, 0, .7), u = V(0, 1, 0), at = (a, b, c) => g.clone().addScaledVector(t, a).addScaledVector(f, b).addScaledVector(u, c); wrist.push(at(-.004, -.125, .012));
+    if (!glove.geo) { // one soft leather glove, modelled once and mirrored: x along the grip, y up, z towards the fingers
+      const fingers = [0, 1, 2, 3].map(i => { const o = -.034 + i * .0232, r = [.0113, .0119, .0116, .0102][i], w = i === 3 ? .92 : 1; return melt([cap([o, .024, -.03], [o, .037 * w, .006], r * 1.08, r), cap([o, .037 * w, .006], [o, .02, .0355 * w], r, r * .97), cap([o, .02, .0355 * w], [o, -.012, .034 * w], r * .97, r * .92), cap([o, -.012, .034 * w], [o, -.026, .012], r * .92, r * .84), ell([o, .031, -.026], [.0118, .0098, .013])], .007); });
+      const palm = melt([slab([0, .0225, -.056], [.0445, .0135, .034], .0125, -.12), cap([-.002, .014, -.085], [-.002, .01, -.13], .0275, .029, 1.12, .82), ell([-.036, .008, -.058], [.017, .017, .03])], .024), thumb = melt([cap([-.04, .01, -.055], [-.057, .008, -.02], .0145, .0135), cap([-.057, .008, -.02], [-.053, -.014, .011], .0135, .0112)], .01), cuff = cap([-.002, .011, -.118], [-.002, .009, -.142], .0345, .037, 1.08, .9);
+      const geo = sculpt(melt([melt([palm, ...fingers, thumb], .0075), cuff], .006), [-.085, -.05, -.185], [.068, .066, .06], .0026), q = geo.attributes.position, col = new Float32Array(q.count * 3), L = new THREE.Color('#2b2824'), D = new THREE.Color('#171615'), P = new THREE.Color('#4a4238'), S = new THREE.Color('#8b7c62'), c = new THREE.Color();
+      for (let i = 0; i < q.count; i++) { const x = q.getX(i), y = q.getY(i), z = q.getZ(i), n = Math.round((x + .034) / .0232), o = -.034 + Math.max(0, Math.min(3, n)) * .0232, gap = Math.abs(Math.abs(x - o) - .0116), seam = (v, w = .0011) => Math.abs(v) < w; c.copy(L); if (z > -.042 && z < -.012 && Math.abs(x - o) < .0088 && y > .026) c.copy(P); if (z < -.113) c.copy(D); if (gap < .0016 && z > -.03 && z < .05) c.multiplyScalar(.45); if (y > .02 && z < -.045 && z > -.108) for (const v of [-.022, 0, .022]) if (seam(x - v * (1 + (z + .045) * 4)) && Math.sin(z * 1800) > -.2) c.copy(S); if (seam(z + .112, .0013) || (seam(z + .127, .001) && y > 0)) c.copy(S); if (z < -.119 && z > -.137 && x > .004 && y > .012) c.copy(P).multiplyScalar(.7); c.toArray(col, i * 3); }
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); glove.geo = geo;
+    }
+    const geo = glove.geo.clone(), m = new THREE.Matrix4().makeBasis(t, u, f).setPosition(g); geo.applyMatrix4(m); if (m.determinant() < 0) { const ix = geo.index.array; for (let i = 0; i < ix.length; i += 3) [ix[i], ix[i + 1]] = [ix[i + 1], ix[i]]; } geo.computeVertexNormals();
+    const h = new THREE.Mesh(geo, leather); h.castShadow = h.receiveShadow = true; h.frustumCulled = false; hands.add(h);
   }
+  // bike computer on the stem: speed, clock-like and lit at night
+  const pad = document.createElement('canvas'); pad.width = 256; pad.height = 176; const pg = pad.getContext('2d'), pt = new THREE.CanvasTexture(pad); pt.colorSpace = THREE.SRGBColorSpace; pt.anisotropy = 8;
+  { const k = new Kit(1.5), up = V(0, .55, .835), n = V(0, .835, -.55), c = V(0, 1.092, .362).sub(piv), q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(-1, 0, 0), up, n)), body = new RoundedBoxGeometry(.128, .094, .026, 4, .01).applyQuaternion(q).translate(...c), foot = new RoundedBoxGeometry(.05, .05, .05, 3, .01).applyQuaternion(q).translate(...c.clone().addScaledVector(n, -.03)); k.add(body, '#1b1c1e').add(foot, '#121314'); for (const s of [-1, 1]) k.path([c.clone().add(V(s * .05, -.012, .03)), c.clone().add(V(s * .085, -.02, .06)), c.clone().add(V(s * .07, -.09, .1)), c.clone().add(V(s * .015, -.2, .07))], .004, '#0f1011', 24, 8); mesh(k, metal, fork);
+    const sm = new THREE.MeshStandardNodeMaterial({ roughness: .12, map: pt, emissiveMap: pt, emissive: '#ffffff', emissiveIntensity: .55 }), scr = new THREE.Mesh(new THREE.PlaneGeometry(.108, .074).applyQuaternion(q).translate(...c.clone().addScaledVector(n, .0133)), sm); scr.frustumCulled = false; fork.add(scr); }
+  let shown = -1; const speedo = v => { if (v === shown) return; shown = v; pg.fillStyle = '#0b0d0f'; pg.fillRect(0, 0, 256, 176); pg.fillStyle = '#eef3f5'; pg.textBaseline = 'alphabetic'; pg.textAlign = 'right'; pg.font = '700 118px "Helvetica Neue",Arial'; pg.fillText(v, 164, 122); pg.textAlign = 'left'; pg.font = '600 27px "Helvetica Neue",Arial'; pg.fillStyle = '#aeb8bf'; pg.fillText('km/h', 176, 122); pg.strokeStyle = '#aeb8bf'; pg.lineWidth = 3; pg.strokeRect(182, 34, 42, 20); pg.fillRect(224, 40, 4, 8); pg.fillStyle = '#7ddc8a'; pg.fillRect(186, 38, 28, 12); pg.fillStyle = '#2b3238'; pg.fillRect(24, 146, 208, 5); pg.fillStyle = '#f0b400'; pg.fillRect(24, 146, 208 * Math.min(1, v / 32), 5); pt.needsUpdate = true; };
   const limb = (len, r0, r1, c, n = 10) => { const pts = [[0, -r0 * .7], [r0 * .75, -r0 * .55], [r0, 0]]; for (let i = 1; i < n; i++) { const a = i / n; pts.push([lerp(r0, r1, a) * (1 + Math.sin(a * 21) * .025 + Math.sin(a * 3.1) * .07), a * len]); } pts.push([r1, len], [r1 * .75, len + r1 * .55], [0, len + r1 * .7]); const m = mesh(new Kit().lathe(pts, c, 0, 0, 0, 18), cloth); m.userData.len = len; return m; };
   const JK = '#2c3a4d', JE = '#1d2230', arms = [-1, 1].map(() => [limb(.3, .066, .052, JK), limb(.27, .052, .04, JK)]), legs = [-1, 1].map(() => [limb(.44, .088, .06, JE), limb(.43, .061, .043, JE)]);
   const shoes = [-1, 1].map(() => mesh(new Kit().ball(0, .035, .05, .05, '#e6e2d8', .85, .72, 2.5).box(.085, .022, .25, 0, .0, .05, '#cfcabf').ball(0, .06, -.03, .045, '#e6e2d8', .9, 1.1, 1.1), cloth));
@@ -45,6 +58,7 @@ function makeRider() {
   const q = new THREE.Quaternion(), d = V(), pose = (m, a, b) => { d.subVectors(b, a); const l = d.length(); m.position.copy(a); m.quaternion.copy(q.setFromUnitVectors(UP, d.divideScalar(l))); m.scale.set(1, l / m.userData.len, 1); };
   const joint = (a, b, l0, l1, hint) => { const v = b.clone().sub(a), l = Math.min(v.length(), l0 + l1 - .002); v.normalize(); const x = (l0 * l0 - l1 * l1 + l * l) / (2 * l), h = Math.sqrt(Math.max(0, l0 * l0 - x * x)), n = hint.clone().addScaledVector(v, -hint.dot(v)).normalize(); return a.clone().addScaledVector(v, x).addScaledVector(n, h); };
   const update = (s, first) => {
+    speedo(Math.round(s.v * 3.6));
     wheels[0].rotation.x = wheels[1].rotation.x = s.roll; crank.rotation.x = s.crank; fork.quaternion.setFromAxisAngle(axis, s.steer); fork.updateMatrix(); body.visible = !first;
     [-1, 1].forEach((sd, i) => {
       const a = s.crank + (sd > 0 ? 0 : Math.PI), ped = V(sd * .135, .29 + Math.cos(a) * .17, -.06 + Math.sin(a) * .17); pedals[i].position.set(0, ped.y, ped.z); const tilt = .12 + Math.sin(a) * .22, ank = ped.clone().add(V(-sd * .02, .1, -.075)), hip = V(sd * .085, .955, -.27), knee = joint(hip, ank, .44, .43, V(sd * .06, .25, 1));
