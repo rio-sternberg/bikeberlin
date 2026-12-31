@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bikeberlin</title>
+<meta name="description" content="Ride a bike through Berlin, right in your browser.">
+<link rel="icon" href="/bikeberlin/assets/icon.svg">
+<link rel="preload" as="image" href="/bikeberlin/intro.jpg">
+<style>html,body{background:#1d242b;height:100%;margin:0;overflow:hidden}canvas{display:block}#msg{z-index:9;color:#fff;pointer-events:none;background:#1d242b;font:600 15px Avenir Next,Segoe UI,system-ui,sans-serif;transition:opacity .7s;position:fixed;inset:0}#fly{object-fit:cover;width:100%;height:100%;position:absolute;inset:0}#msg.late #fly{display:none}#msg div{text-shadow:0 1px 6px #000a;background:linear-gradient(#0000,#0b1015c0);justify-items:center;gap:14px;padding:120px 0 46px;transition:opacity .4s;display:grid;position:absolute;bottom:0;left:0;right:0}#msg b{letter-spacing:-.5px;font-size:40px}#msg i{background:#ffffff40;border-radius:2px;width:280px;height:4px;overflow:hidden}#bar{transform-origin:0;background:#f0b400;height:100%;transition:transform .3s;display:block;transform:scaleX(0)}</style>
+  <script type="module" crossorigin src="/bikeberlin/assets/index-Cg1Z5sec.js"></script>
+</head>
+<body><div id="msg"><video id="fly" src="/bikeberlin/intro.mp4" poster="/bikeberlin/intro.jpg" muted playsinline autoplay preload="auto"></video><div><b>bikeberlin</b><i><span id="bar"></span></i><span id="note">Building Berlin</span></div></div>
+<script>
+// The flight down onto the city plays as fast as the game loads, and ends where the ride begins.
+(() => { const box = document.getElementById('msg'), v = document.getElementById('fly'), t0 = performance.now(), rate = r => { try { v.playbackRate = Math.min(4, Math.max(.25, r)); } catch {} }; let p = 0, landing = false; v.playbackRate = .5;
+  window.__intro = { at(q) { p = Math.max(p, q); if (landing || !v.duration || p < .06) return; const left = (performance.now() - t0) / 1000 * (1 - p) / p; rate((v.duration * .8 - v.currentTime) / Math.max(1, left)); },
+    drop() { v.remove(); }, async land() { landing = true; box.querySelector('div').style.opacity = 0; if (v.readyState > 1 && !v.error) { rate(Math.max(1.6, (v.duration - v.currentTime) / 2.6)); v.play().catch(() => {}); await new Promise(r => { v.onended = r; if (v.ended) r(); setTimeout(r, 3600); addEventListener('keydown', r, { once: true }); addEventListener('pointerdown', r, { once: true }); }); } box.style.opacity = 0; await new Promise(r => setTimeout(r, 650)); v.remove(); box.style.opacity = ''; box.querySelector('div').style.opacity = ''; } }; })();
+</script></body>
+</html>
