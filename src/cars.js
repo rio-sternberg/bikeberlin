@@ -16,7 +16,7 @@ export const TYPES = {
   bus: { L: 4.95, W: 1.93, H: 1.96, belt: 1.16, nose: 1.02, cab: [-2.45, -2.32, 1.0, 1.86], wb: 1.52, r: .34, doors: [-2.1, -.72, .5, 1.36], spokes: 6 },
 };
 
-export function build(t) {
+export function build(t, fine = 1) {
   const { L, W, H, belt, nose, cab: [c0, c1, c2, c3], wb, r: R } = t, h = L / 2, sheet = () => ({ p: [], i: [] }), paint = sheet(), glass = sheet(), trim = sheet();
   const round = (z, len) => { const q = Math.max(0, (Math.abs(z) - (h - len)) / len); return 1 - Math.sqrt(Math.max(0, 1 - q * q)); };
   const line = curve([[-h, belt - .07], [-h + .2, belt - .01], [c0 + .15, belt], [c3 - .05, belt - .005], [c3 + .25, belt - .04], [h - .3, nose + .035], [h, nose]]);
@@ -39,14 +39,14 @@ export function build(t) {
   loft(gx.filter((x, i) => !i || x - gx[i - 1] > .012), z => { const w = Math.min(wide(z), W / 2 - .02) * .95, y = Math.max(roof(z), belt), k = (y - belt) / (H - belt), wr = lerp(w, w * .79, k ** 1.15), e = Math.min(.085, (y - belt) * .3); return [[w, belt - .03], [w * .995, belt + .014 * k], [lerp(w, wr, .5) + .012 * k, lerp(belt, y, .5)], [wr + .014, y - e], [wr - .012 * k, y - e * .45], [wr - .07 * k, y - e * .08], [wr * .6, y + .014 * k], [wr * .3, y + .02 * k], [0, y + .022 * k]]; },
     (a, b, z) => { const front = z > c2 + .07 && z < c3 - .02, back = z < c1 - .05 && z > c0 + .04, post = t.doors.some(d => Math.abs(d - z) < .042); if (b === 0) return trim; if (b >= 4) return front || back ? (b === 4 ? trim : glass) : paint; if (b === 3) return front || back ? trim : paint; return post || z < c0 + .22 || z > c3 - .22 || roof(z) < belt + .2 ? (z < c0 + .22 || z > c3 - .22 || roof(z) < belt + .2 ? paint : trim) : glass; });
 
-  const k = new Kit(), turn = (pts, s, x, z, c, n = 40) => k.add(new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), n).rotateZ(-s * Math.PI / 2).translate(x, R, z), c);
+  const k = new Kit(), turn = (pts, s, x, z, c, n = 40 * fine | 0) => k.add(new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), n).rotateZ(-s * Math.PI / 2).translate(x, R, z), c);
   for (const z of [-wb, wb]) for (const s of [-1, 1]) {
     const x = s * (W / 2 - .125), rr = R * .69;
-    k.add(new THREE.CylinderGeometry(R + .06, R + .06, .34, 30, 1, true).rotateZ(Math.PI / 2).translate(s * (W / 2 - .19), R, z), '#08090a').add(new THREE.CircleGeometry(R + .06, 30).rotateY(Math.PI / 2).translate(s * (W / 2 - .35), R, z), '#08090a');
-    k.add(new THREE.TorusGeometry(R + .062, .011, 6, 34, Math.PI * 1.08).rotateZ(-Math.PI * .04).rotateY(Math.PI / 2).translate(s * (W / 2 - .004), R, z), '#0c0d0e');
+    k.add(new THREE.CylinderGeometry(R + .06, R + .06, .34, 30 * fine | 0, 1, true).rotateZ(Math.PI / 2).translate(s * (W / 2 - .19), R, z), '#08090a').add(new THREE.CircleGeometry(R + .06, 30 * fine | 0).rotateY(Math.PI / 2).translate(s * (W / 2 - .35), R, z), '#08090a');
+    k.add(new THREE.TorusGeometry(R + .062, .011, fine < 1 ? 3 : 6, 34 * fine | 0, Math.PI * 1.08).rotateZ(-Math.PI * .04).rotateY(Math.PI / 2).translate(s * (W / 2 - .004), R, z), '#0c0d0e');
     turn([[rr, -.1], [R * .92, -.1], [R * .99, -.08], [R, -.04], [R, .05], [R * .985, .085], [R * .93, .104], [R * .8, .11], [rr, .1]], s, x, z, '#101112');
     turn([[rr + .004, .101], [rr - .012, .098], [rr - .03, .07], [rr - .035, -.02], [.06, -.03], [0, -.03]], s, x, z, '#5b5f62'); turn([[0, -.01], [R * .5, -.01], [R * .5, -.02]], s, x, z, '#77787a', 24);
-    const n = t.spokes, wd = Math.min(.075, .3 / n + .012); for (let i = 0; i < n; i++) for (const o of n > 7 ? [0] : [-.5, .5]) { const g = new THREE.BoxGeometry(.03, rr - .05, wd * (n > 7 ? 1 : .62), 1, 4, 1), p = g.attributes.position; for (let j = 0; j < p.count; j++) { const v = p.getY(j) / (rr - .05) + .5; p.setZ(j, p.getZ(j) * (1.25 - .45 * v) + o * wd * (.3 + v * 1.5)); p.setX(j, p.getX(j) + s * (.07 + .022 * v * v)); } g.computeVertexNormals(); k.add(g.translate(0, rr / 2 + .02, 0).rotateX(i / n * Math.PI * 2).translate(x, R, z), '#b3b6b8'); }
+    const n = t.spokes, wd = Math.min(.075, .3 / n + .012); for (let i = 0; i < n; i++) for (const o of n > 7 ? [0] : [-.5, .5]) { const g = new THREE.BoxGeometry(.03, rr - .05, wd * (n > 7 ? 1 : .62), 1, fine < 1 ? 1 : 4, 1), p = g.attributes.position; for (let j = 0; j < p.count; j++) { const v = p.getY(j) / (rr - .05) + .5; p.setZ(j, p.getZ(j) * (1.25 - .45 * v) + o * wd * (.3 + v * 1.5)); p.setX(j, p.getX(j) + s * (.07 + .022 * v * v)); } g.computeVertexNormals(); k.add(g.translate(0, rr / 2 + .02, 0).rotateX(i / n * Math.PI * 2).translate(x, R, z), '#b3b6b8'); }
     turn([[0, .088], [.032, .086], [.055, .07], [.06, .02]], s, x, z, '#94989a', 18);
   }
   const extra = new Kit(1.1); for (const s of [-1, 1]) { extra.add(new THREE.SphereGeometry(1, 18, 12).scale(.105, .066, .075).translate(s * (W / 2 + .085), belt + .085, c3 - .36), '#fff'); k.box(.15, .09, .006, s * (W / 2 + .085), belt + .085, c3 - .425, '#8b9499').box(.1, .022, .05, s * (W / 2 + .0), belt + .035, c3 - .34, '#111'); }
@@ -108,7 +108,8 @@ export function buildCars(world, ground, scene, F, lines) {
       solid.push([x, y, a, T.L / 2, T.W / 2]); const m = new THREE.Matrix4().compose(V(x, (hf + hb) / 2 + .005, -y), Q.setFromRotationMatrix(M.makeBasis(sx, up, dir)), one), n = q() * 16 | 0; for (const e of tail) signs.push({ m: m.clone().multiply(e), c: new THREE.Color(n, 0, 0) });
       return { m, c: new THREE.Color(PAINT[q() * PAINT.length | 0]) };
     });
-    pool(scene, [[g.paint, isStill(paintMaterial(T)), true, 'tint'], [g.glass, glass, false, 'none'], [g.detail, detail, false, 'none']], items, 300);
+    pool(scene, [[g.paint, isStill(paintMaterial(T)), true, 'tint'], [g.glass, glass, false, 'none']], items, 300);
+    pool(scene, [[g.detail, detail, false, 'none']], items, 26); pool(scene, [[build(T, .36).detail, detail, false, 'none']], items, 220, 26, 22);
   }
   pool(scene, [[new THREE.PlaneGeometry(.52, .11), plates(), false, 'tint']], signs, 45);
   return { count: spots.length, solid };

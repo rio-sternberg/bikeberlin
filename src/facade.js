@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attribute, color, float, fract, floor, mix, mx_fractal_noise_float, normalMap, normalGeometry, positionWorld, sin, smoothstep, step, texture, uv, vec2, vec3, bumpMap, dFdx, dFdy, sign as sgn, normalize, cameraPosition, normalWorld, min, max } from 'three/tsl';
 import { newell, v3 } from './geo.js';
 import { tex } from './tex.js';
-import { isStill } from './kit.js';
+import { isStill, Slots, instanced } from './kit.js';
 
 import { hash, rng } from './random.js';
 import { DECAL, KIND, SIGNS, decalAtlas, displayAtlas, interiorTable, signAtlas, signUV } from './shops.js';
@@ -244,16 +244,17 @@ export function buildHouses(world, ground, scene) {
   const PC = 35, pools = [];
   for (const k in inst) {
     if (!inst[k].length) continue; const by = new Map(); for (const e of inst[k]) { const t = e[0].elements, c = Math.round(t[12] / PC) + ',' + Math.round(t[14] / PC); by.has(c) || by.set(c, []); by.get(c).push(e); }
-    const m = new THREE.InstancedMesh(P[k], k === 'rail' ? iron : partMat, inst[k].length); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(inst[k].length * 3), 3); m.castShadow = !['frame', 'sill'].includes(k); m.receiveShadow = true; m.frustumCulled = false; scene.add(m);
-    const parts = [...by.values()].map(l => { const mm = new Float32Array(l.length * 16), cc = new Float32Array(l.length * 3), box = new THREE.Box3(), v = new THREE.Vector3(); l.forEach(([x, c], i) => { x.toArray(mm, i * 16); c.toArray(cc, i * 3); box.expandByPoint(v.setFromMatrixPosition(x)); }); const s = box.getBoundingSphere(new THREE.Sphere()); s.radius += 2; return { mm, cc, s, n: l.length }; });
-    pools.push({ m, parts, far: FAR[k] });
+    const SZ = 16, cells = [...by.values()], total = cells.reduce((s, l) => s + Math.ceil(l.length / SZ), 0) * SZ, mm = new Float32Array(total * 16), cc = new Float32Array(total * 3), v = new THREE.Vector3(); let at = 0;
+    const parts = cells.map(l => { const first = at / SZ, box = new THREE.Box3(); l.forEach(([x, c], i) => { x.toArray(mm, (at + i) * 16); c.toArray(cc, (at + i) * 3); box.expandByPoint(v.setFromMatrixPosition(x)); }); at += Math.ceil(l.length / SZ) * SZ; const s = box.getBoundingSphere(new THREE.Sphere()); s.radius += 2; return { s, first, end: at / SZ }; });
+    const m = instanced(P[k], k === 'rail' ? iron : partMat, total); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(total * 3), 3); m.castShadow = !['frame', 'sill'].includes(k); m.receiveShadow = true; m.frustumCulled = false; scene.add(m);
+    pools.push({ slots: new Slots([m], [[m.instanceMatrix, 16, mm], [m.instanceColor, 3, cc]], SZ), parts, far: FAR[k] });
   }
   const look = new THREE.Vector3(), wide = new THREE.PerspectiveCamera(), fr = new THREE.Frustum(), pv = new THREE.Matrix4(); let last = null;
   const lod = cam => { // refill only after a few metres or a turn; the wide frustum covers the time in between
     const eye = cam.position; cam.getWorldDirection(look); if (last && last[0].distanceTo(eye) < 4 && last[1].dot(look) > .985) return; last = [eye.clone(), look.clone()];
     wide.fov = Math.min(150, cam.fov + 24); wide.aspect = cam.aspect * 1.1; wide.near = .1; wide.far = 1000; wide.updateProjectionMatrix(); wide.position.copy(eye); wide.quaternion.copy(cam.quaternion); wide.updateMatrixWorld(); fr.setFromProjectionMatrix(pv.multiplyMatrices(wide.projectionMatrix, wide.matrixWorldInverse), wide.coordinateSystem);
     for (const [m, b, far] of blocks) if (far < 1e8) m.visible = eye.distanceTo(b.center) - b.radius < far;
-    for (const { m, parts, far } of pools) { let n = 0; const M = m.instanceMatrix, C = m.instanceColor; for (const p of parts) { const d = eye.distanceTo(p.s.center) - p.s.radius; if (d > far || (d > 30 && !fr.intersectsSphere(p.s))) continue; M.array.set(p.mm, n * 16); C.array.set(p.cc, n * 3); n += p.n; } m.count = n; m.visible = n > 0; M.clearUpdateRanges(); M.addUpdateRange(0, n * 16); C.clearUpdateRanges(); C.addUpdateRange(0, n * 3); M.needsUpdate = C.needsUpdate = true; }
+    for (const { slots, parts, far } of pools) { const list = []; for (const p of parts) { const d = eye.distanceTo(p.s.center) - p.s.radius; if (d > far || (d > 30 && !fr.intersectsSphere(p.s))) continue; for (let i = p.first; i < p.end; i++) list.push(i); } slots.show(list); }
   };
   return { q, stats, lod, props };
 }

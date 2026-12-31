@@ -3,7 +3,7 @@ import { railPaint, railShell } from './rail.js';
 import { float, mix, mx_noise_float, positionWorld, normalWorld, smoothstep, texture, vec2, vec3, instanceColor } from 'three/tsl';
 import { tex } from './tex.js';
 import { resample } from './street.js';
-import { Kit, isStill, kitMaterial } from './kit.js';
+import { Kit, isStill, kitMaterial, instanced } from './kit.js';
 
 const C = c => new THREE.Color(c), UP = new THREE.Vector3(0, 1, 0);
 
@@ -87,7 +87,7 @@ export function buildViaduct(world, ground, scene) {
   mats.steel.colorNode = mix(vec3(1).mul(float(.92).add(n.mul(.14)).add(n2.mul(.1))), vec3(.62, .36, .22), rust.mul(.55));
   mats.stone.colorNode = texture(tex('granite_c'), vec2(wp.x.add(wp.z), wp.y).div(1.2)).rgb.mul(.85).add(n.mul(.08));
   const bu = vec2(wp.x.mul(normalWorld.z).sub(wp.z.mul(normalWorld.x)), wp.y); mats.brick.colorNode = texture(tex('brick_c'), bu.div(1.5)).rgb.mul(1.7);
-  for (const k in bins) { const im = new THREE.InstancedMesh(box, mats[k], bins[k].length); bins[k].forEach(([m, c], i) => { im.setMatrixAt(i, m); im.setColorAt(i, c); }); isStill(mats[k]); im.castShadow = k !== 'glass'; im.receiveShadow = true; im.frustumCulled = false; scene.add(im); }
+  for (const k in bins) { const im = instanced(box, mats[k], bins[k].length); bins[k].forEach(([m, c], i) => { im.setMatrixAt(i, m); im.setColorAt(i, c); }); isStill(mats[k]); im.castShadow = k !== 'glass'; im.receiveShadow = true; im.frustumCulled = false; scene.add(im); }
 
   // station signs
   const sign = (text, w, h) => { const c = document.createElement('canvas'); c.width = 1024; c.height = 1024 * h / w; const x = c.getContext('2d'); x.fillStyle = '#1b3f94'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#fff'; x.font = `700 ${c.height * .62}px "Helvetica Neue",sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 512, c.height * .54, 960); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardNodeMaterial({ map: t, roughness: .4, side: THREE.DoubleSide })); };

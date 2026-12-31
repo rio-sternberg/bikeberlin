@@ -13,8 +13,8 @@ const VARIANTS = [
   { w: .86, hip: 1.05, hair: 'bun', top: 'jacket', scarf: 1 }, { w: 1.04, hip: .98, hair: 'beanie', top: 'coat', scarf: 1 }, { w: .9, hip: 1.02, hair: 'long', top: 'hoodie', bag: 'tote' },
 ];
 
-function body(v, fine) {
-  const out = [], q = fine ? 1 : 2.1, ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+function body(v, lod) {
+  const fine = lod === 0, out = [], q = [1.12, 2.2, 4.1][lod], ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const add = (f, lo, hi, size, slot, bones) => { // bones(x, y, z) -> [side, upper weight, lower weight, arm?]
     const g = sculpt(f, lo, hi, size * q), p = g.attributes.position, b = new Float32Array(p.count * 4), s = new Float32Array(p.count).fill(slot); for (let i = 0; i < p.count; i++) b.set(bones ? bones(p.getX(i), p.getY(i), p.getZ(i)) : [0, 0, 0, 0], i * 4);
     g.setAttribute('bone', new THREE.BufferAttribute(b, 4)); g.setAttribute('slot', new THREE.BufferAttribute(s, 1)); out.push(g); };
@@ -76,7 +76,7 @@ function material() {
 const FL = 21; // numbers per person on the card
 export function buildPeople({ world, ground, scene, F, lines, solids, tables, stops }) {
   const mat = material(), r = rng('leute'), kerb = (x, y) => ground(x, y) + (F.roadAt(x, y) > 0 ? .13 : 0), folk = [];
-  const mesh = VARIANTS.map(v => [true, false].map(fine => { const g0 = body(v, fine), g = new THREE.InstancedBufferGeometry(); g.index = g0.index; for (const k in g0.attributes) g.setAttribute(k, g0.attributes[k]); const N = fine ? 24 : 150, b = new THREE.InstancedInterleavedBuffer(new Float32Array(N * FL), FL); b.setUsage(THREE.DynamicDrawUsage); ['iA', 'iB', 'iC', 'iD', 'iE'].forEach((k, i) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(b, 4, i * 4))); g.setAttribute('iF', new THREE.InterleavedBufferAttribute(b, 1, 20)); g.instanceCount = 0; const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.visible = false; scene.add(m); return { m, g, b, N, n: 0 }; }));
+  const mesh = VARIANTS.map(v => [0, 1, 2].map(fine => { const g0 = body(v, fine), g = new THREE.InstancedBufferGeometry(); g.index = g0.index; for (const k in g0.attributes) g.setAttribute(k, g0.attributes[k]); const N = [16, 70, 170][fine], b = new THREE.InstancedInterleavedBuffer(new Float32Array(N * FL), FL); b.setUsage(THREE.DynamicDrawUsage); ['iA', 'iB', 'iC', 'iD', 'iE'].forEach((k, i) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(b, 4, i * 4))); g.setAttribute('iF', new THREE.InterleavedBufferAttribute(b, 1, 20)); g.instanceCount = 0; const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.castShadow = fine > 0; m.receiveShadow = true; m.visible = false; scene.add(m); return { m, g, b, N, n: 0 }; }));
   const person = o => { const v = o.v ?? r() * VARIANTS.length | 0, t = TOPS[r() * TOPS.length | 0], p = PANTS[r() * PANTS.length | 0], sk = r(), hr = r() ** 1.3; folk.push({ x: 0, y: 0, h: 0, a: 0, phase: r() * 6.28, amp: 0, hip: 0, knee: 0, arm: .02, elbow: .18, look: 0, move: 0, scale: (VARIANTS[v].w < .95 ? .95 : 1.02) * (.96 + r() * .08), ...o, v, col: [t.r, t.g, t.b, sk], leg: [p.r, p.g, p.b, hr], seed: r() * 100 }); };
 
   // walkers: lanes along the pavement, bent around whatever stands there
@@ -86,7 +86,7 @@ export function buildPeople({ world, ground, scene, F, lines, solids, tables, st
     for (let i = 1; i < l.length - 1; i++) { const dx = l[i + 1][0] - l[i - 1][0], dy = l[i + 1][1] - l[i - 1][1], k = Math.hypot(dx, dy) || 1, nx = dy / k, ny = -dx / k; let best = null; for (const o of [0, .45, -.45, .9, -.9, 1.35]) { const d = base + o, x = l[i][0] + nx * d, y = l[i][1] + ny * d, e = F.roadAt(x, y); if (Math.abs(e - d) < .4 && F.wallAt(x, y) > .75 && Math.hypot(x, y) < 300 && far(x, y, .32)) { best = [x, y]; break; } } if (!best || (run.length && Math.hypot(best[0] - run.at(-1)[0], best[1] - run.at(-1)[1]) > 1.5)) flush(); if (best) run.push(best); }
     flush();
   }
-  for (const L of lanes) { L.acc = [0]; for (let i = 1; i < L.length; i++) L.acc.push(L.acc[i - 1] + Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1])); }
+  for (const L of lanes) { L.h = L.map(p => kerb(p[0], p[1])); L.acc = [0]; for (let i = 1; i < L.length; i++) L.acc.push(L.acc[i - 1] + Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1])); }
   for (const L of lanes) { const len = L.acc.at(-1), busy = Math.hypot(L[0][0], L[0][1]) < 190 ? 13 : 24; for (let s = r() * busy; s < len; s += busy * (.35 + r() * 1.5)) { const dir = r() < .5 ? 1 : -1, pair = r() < .28, sp = 1.05 + r() * .55; for (let k = 0; k <= (pair ? 1 : 0); k++) person({ L, s, dir, sp, side: pair ? (k ? .32 : -.32) : (r() - .5) * .5, elbow: r() < .14 ? 1.75 : .16 + r() * .2, phone: 0, look: pair ? (k ? .45 : -.45) * dir : 0 }); } }
   // guests at the café tables
   for (const [x, h, z, a] of tables) for (const s of [-1, 1]) if (r() < .33) { const X = x + Math.cos(a) * s * .58, Z = z - Math.sin(a) * s * .58; person({ v: [0, 2, 3, 5][r() * 4 | 0], x: X, y: -Z, h: h - .385, a: Math.atan2(-s * Math.cos(a), s * Math.sin(a)), hip: 1.47, knee: 1.42 + r() * .2, arm: .45 + r() * .35, elbow: .85 + r() * .7, idle: 1, sit: 1 }); }
@@ -96,16 +96,18 @@ export function buildPeople({ world, ground, scene, F, lines, solids, tables, st
   const at = (p, dt) => { // move along the lane, turn round at its end
     const { L } = p, len = L.acc.at(-1); p.s += p.dir * p.sp * dt; if (p.s < .5 || p.s > len - .5) { p.dir *= -1; p.s = Math.max(.5, Math.min(len - .5, p.s)); }
     let i = p.i ?? 1; while (i < L.length - 1 && L.acc[i] < p.s) i++; while (i > 1 && L.acc[i - 1] > p.s) i--; p.i = i; const t = (p.s - L.acc[i - 1]) / (L.acc[i] - L.acc[i - 1] || 1), A = L[i - 1], B = L[i], j = Math.min(L.length - 1, i + 2), k = Math.max(0, i - 3), dx = L[j][0] - L[k][0], dy = L[j][1] - L[k][1], q = Math.hypot(dx, dy) || 1;
-    p.x = A[0] + (B[0] - A[0]) * t - dy / q * p.side; p.y = A[1] + (B[1] - A[1]) * t + dx / q * p.side; const want = Math.atan2(dy * p.dir, dx * p.dir) + Math.PI / 2, d = Math.atan2(Math.sin(want - p.a), Math.cos(want - p.a)); p.a += d * Math.min(1, dt * 5); p.phase += p.sp * dt * 4.5 / p.scale; p.h = kerb(p.x, p.y); p.amp = .75 + (p.sp - 1.05) * .45; p.move = p.sp * dt;
+    p.x = A[0] + (B[0] - A[0]) * t - dy / q * p.side; p.y = A[1] + (B[1] - A[1]) * t + dx / q * p.side; const want = Math.atan2(dy * p.dir, dx * p.dir) + Math.PI / 2, d = Math.atan2(Math.sin(want - p.a), Math.cos(want - p.a)); p.a += d * Math.min(1, dt * 5); p.phase += p.sp * dt * 4.5 / p.scale; p.h = L.h[i - 1] + (L.h[i] - L.h[i - 1]) * t; p.amp = .75 + (p.sp - 1.05) * .45; p.move = p.sp * dt;
   };
   for (const p of folk) if (p.L) { at(p, 0); p.a = Math.atan2(p.L[Math.min(p.L.length - 1, p.i + 2)][1] - p.y, p.L[Math.min(p.L.length - 1, p.i + 2)][0] - p.x) + Math.PI / 2 + (p.dir < 0 ? Math.PI : 0); }
-  const look = new THREE.Vector3(), near = [], cross = [];
+  const look = new THREE.Vector3(), near = [], cross = []; let turnNo = 0;
   const update = (dt, now, cam) => {
     cam.getWorldDirection(look); const l = Math.hypot(look.x, look.z) || 1, lx = look.x / l, lz = look.z / l, e = cam.position; near.length = 0; for (const v of mesh) for (const q of v) q.n = 0;
-    for (const p of folk) {
+    turnNo++; for (let pi = 0; pi < folk.length; pi++) { const p = folk[pi];
+      const gone = p.L && Math.abs(p.x - e.x) + Math.abs(p.y + e.z) > 190; if (gone && (pi + turnNo) % 16) continue; const dtAll = dt; dt = gone ? dtAll * 16 : dtAll;
       if (p.L) { const wait = p.stop > 0; if (wait) { p.stop -= dt; p.amp *= .9; p.move = 0; } else at(p, dt); }
+      dt = dtAll; if (gone) continue;
       const dx = p.x - e.x, dz = -p.y - e.z, d = Math.hypot(dx, dz); if (d < 6 && !p.ride) near.push([p.x, p.y, .24, p]); if (d > 130 || (d > 14 && dx * lx + dz * lz < d * .45)) continue;
-      const q = mesh[p.v][d < 17 && mesh[p.v][0].n < mesh[p.v][0].N ? 0 : 1]; if (q.n >= q.N) continue; const o = q.n++ * FL, b = q.b.array, t = now + p.seed, sway = p.idle ? Math.sin(t * .7) * .02 : 0;
+      const lv = d < 11 && mesh[p.v][0].n < mesh[p.v][0].N ? 0 : d < 34 && mesh[p.v][1].n < mesh[p.v][1].N ? 1 : 2, q = mesh[p.v][lv]; if (q.n >= q.N) continue; const o = q.n++ * FL, b = q.b.array, t = now + p.seed, sway = p.idle ? Math.sin(t * .7) * .02 : 0;
       b[o] = p.x; b[o + 1] = p.h; b[o + 2] = -p.y; b[o + 3] = p.a + sway; b[o + 4] = p.phase; b[o + 5] = p.amp; b[o + 6] = p.hip; b[o + 7] = p.knee; b[o + 8] = p.arm + (p.sit ? Math.max(0, Math.sin(t * .5)) ** 8 * .35 : sway); b[o + 9] = p.elbow + (p.sit ? Math.max(0, Math.sin(t * .5)) ** 8 * .7 : 0); b[o + 10] = p.scale; b[o + 11] = p.look + (p.idle ? Math.sin(t * .31) * .5 : Math.sin(t * .4) * .18); b.set(p.col, o + 12); b.set(p.leg, o + 16); b[o + 20] = p.move;
     }
     for (const v of mesh) for (const q of v) { q.g.instanceCount = q.n; q.m.visible = q.n > 0; if (q.n) { q.b.clearUpdateRanges(); q.b.addUpdateRange(0, q.n * FL); q.b.needsUpdate = true; } }

@@ -93,23 +93,31 @@ const ride = still ? null : makeRide({ world, ground, scene, camera, F: field, s
 const sound = makeSound({ F: field, viaduct, traffic, people, trees });
 if (still) view(query.get('view'));
 window.__bb = { houses: houses.stats, viaduct, ride, people, traffic, sound, trees, cars, furniture, view, renderer, scene, camera, sun, VIEWS };
-document.getElementById('msg').remove();
 // Contact shadows, temporal smoothing, a little glow and film contrast
 const pipeline = new THREE.RenderPipeline(renderer), main = pass(scene, camera);
 setScale = () => { const v = renderer.getDrawingBufferSize(new THREE.Vector2()); const k = Math.min(1, Math.max(.45, Math.sqrt(690000 / (v.x * v.y)))); main.setResolutionScale(k); small?.setResolutionScale(k); }; setScale();
-main.setMRT(mrt({ output, normal: normalView, velocity }));
+main.setMRT(mrt({ output, normal: normalView, motion: velocity }) /* under its usual name three.js would copy every instance list each time it changes */);
 const col = main.getTextureNode('output'), depth = main.getTextureNode('depth');
 const occ = ao(depth, main.getTextureNode('normal'), camera); occ.resolutionScale = .5; occ.radius.value = 1.1; occ.thickness.value = 1.2; occ.scale.value = 1.25;
 const shade = occ.getTextureNode().r, lit = vec4(col.rgb.mul(mix(vec3(.3, .34, .42).mul(shade.oneMinus()).add(shade), vec3(1), smoothstep(1.4, 3.2, col.rgb.dot(vec3(.33))).mul(.5))), 1);
 small = rtt(lit); setScale();
-const smooth = taau(small, depth, main.getTextureNode('velocity'), camera);
+const smooth = taau(small, depth, main.getTextureNode('motion'), camera);
 const glow = bloom(vec4(smooth.rgb.min(vec3(3.5)), 1), .07, .35, 1.4);
 const vig = float(1).sub(screenUV.sub(.5).length().pow(2.4).mul(.55));
 const film = renderOutput(vec4(smooth.rgb.min(vec3(9)).add(glow.rgb).mul(vig), 1)), curve = c => c.mul(c).mul(float(3).sub(c.mul(2)));
 pipeline.outputColorTransform = false;
 pipeline.outputNode = vec4(saturation(mix(film.rgb, curve(film.rgb.clamp(0, 1)), .55), 1.14), 1);
-let then = 0;
-renderer.setAnimationLoop(t => { const dt = Math.min(.05, (t - then) / 1000); then = t; viaduct.update(t / 1000 + 20); ride?.step(dt); traffic.update(dt, t / 1000, ride?.state, camera); people.update(dt, t / 1000, camera); sound.update(dt, ride?.state, ride?.key, camera); trackCamera(camera); houses.lod(camera); trees.lod(camera); updatePools(camera); pipeline.render(); });
+// Draw everything once behind the curtain, so no shader has to be built in the middle of the ride.
+{ const was = []; scene.traverse(o => { if (!o.isMesh && !o.isInstancedMesh) return; was.push([o, o.visible, o.frustumCulled, o.count, o.geometry.instanceCount]); o.visible = true; o.frustumCulled = false; if (o.isInstancedMesh && o.count < 2) o.count = Math.min(2, o.instanceMatrix.count); if (o.geometry.isInstancedBufferGeometry && !o.geometry.instanceCount) o.geometry.instanceCount = 1; });
+  trackCamera(camera); pipeline.render(); await renderer.backend.device?.queue.onSubmittedWorkDone?.(); for (const [o, v, f, c, n] of was) { o.visible = v; o.frustumCulled = f; if (o.isInstancedMesh) o.count = c; if (o.geometry.isInstancedBufferGeometry) o.geometry.instanceCount = n; } }
+document.getElementById('msg').remove();
+let then = performance.now();
+const prof = window.__bb.prof = {}, clock = (n, f) => { const t = performance.now(); f(); const d = performance.now() - t, p = prof[n] ??= [0, 0, 0]; p[0] += d; p[1]++; p[2] = Math.max(p[2], d); };
+renderer.setAnimationLoop(t => {
+  const dt = Math.min(.05, Math.max(0, t - then) / 1000), now = t / 1000; then = t;
+  clock('bahn', () => viaduct.update(now + 20)); clock('rad', () => ride?.step(dt)); clock('verkehr', () => traffic.update(dt, now, ride?.state, camera)); clock('leute', () => people.update(dt, now, camera)); clock('ton', () => sound.update(dt, ride?.state, ride?.key, camera));
+  trackCamera(camera); clock('haeuser', () => houses.lod(camera)); clock('baeume', () => trees.lod(camera)); clock('pools', () => updatePools(camera)); clock('bild', () => pipeline.render());
+});
 
 if (location.search.includes('bench')) setTimeout(async () => {
   for (const v of Object.keys(VIEWS)) { view(v); await new Promise(r => setTimeout(r, 1500)); const ts = []; await new Promise(r => { const g = t => { ts.push(t); ts.length < 120 && t - ts[0] < 6000 ? requestAnimationFrame(g) : r(); }; requestAnimationFrame(g); });
