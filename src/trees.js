@@ -3,6 +3,7 @@ import { attribute, float, mix, mx_noise_float, normalMap, positionLocal, positi
 import { tex } from './tex.js';
 import { rng } from './facade.js';
 import { isStill, Slots, setCount, instanced } from './kit.js';
+import { night } from './night.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0);
 
@@ -72,7 +73,7 @@ export async function buildTrees(world, ground, scene, F) {
     const t = grow('baum' + i, s), near = [wood(t.segs, 4), leaves(t, 6, .62)], far = [wood(t.segs, 2, 1.2), leaves(t, 1, 1.45)];
     const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 1, alphaTest: .4, envMapIntensity: .5 }), tone = attribute('tone', 'vec3'), px = texture(map, uv()), [a, b] = TONE[i];
     const patch = mx_noise_float(positionWorld.mul(.35)).mul(.5).add(tone.x).clamp(0, 1), col = mix(vec3(a.r, a.g, a.b), vec3(b.r, b.g, b.b), patch.pow(1.6));
-    m.colorNode = col.mul(px.r.mul(1.25)).mul(tone.y); m.opacityNode = px.a; m.emissiveNode = col.mul(px.r).mul(.16); // light through the leaves
+    m.colorNode = col.mul(px.r.mul(1.25)).mul(tone.y); m.opacityNode = px.a; m.emissiveNode = col.mul(px.r).mul(.16).mul(night.mul(-.97).add(1)); // light through the leaves
     const p = positionLocal; m.positionNode = p.add(vec3(sin(time.mul(1.7).add(p.x.mul(.8)).add(p.y)), sin(time.mul(2.3).add(p.z)).mul(.5), sin(time.mul(1.4).add(p.z.mul(.7)))).mul(.022));
     return { near, far, m, list: [] };
   });

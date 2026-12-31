@@ -31,13 +31,13 @@ export function buildViaduct(world, ground, scene) {
   const bins = { steel: [], stone: [], light: [], glass: [], brick: [], roof: [] }, X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3();
   const beam = (bin, a, b, w, h, col, up = UP) => { Z.subVectors(b, a); const l = Z.length(); if (l < 1e-3) return; Z.divideScalar(l); X.crossVectors(up, Z); if (X.lengthSq() < 1e-6) X.set(1, 0, 0); X.normalize(); Y.crossVectors(Z, X); const m = new THREE.Matrix4().makeBasis(X.clone().multiplyScalar(w), Y.clone().multiplyScalar(h), Z.clone().multiplyScalar(l)); m.setPosition(a.clone().add(b).multiplyScalar(.5)); bins[bin].push([m, col]); };
   const G = C('#66756a'), GD = C('#55635a'), RUST = C('#5d4a3e'), STONE = C('#9a948a');
-  const half = m => m.gap / 2 + 2.15, len = mid.length - 1, station = [], bay = 12, solid = [];
+  const half = m => m.gap / 2 + 2.15, len = mid.length - 1, station = [], bay = 12, solid = [], under = [];
   mid.forEach((m, i) => { if (m.y > -17 && m.y < 138) station.push(i); }); const s0 = station[0], s1 = station.at(-1);
 
   for (let s = 0; s < len - bay; s += bay) {
     const m = at(s), g = ground(m.x, m.y), hw = half(m), clear = m.h - 1.25 - g;
     if (clear > 2.4) for (const sd of [-1, 1]) {
-      const o = sd * (hw - .55), foot = P(s, o, 0).setY(g); solid.push([foot.x, -foot.z, .55]); const head = P(s, o, -1.2), dir = new THREE.Vector3(m.tx, 0, -m.ty);
+      const o = sd * (hw - .55), foot = P(s, o, 0).setY(g); solid.push([foot.x, -foot.z, .55]); if (sd > 0) under.push(P(s + 6, 0, 0).setY(m.h - 1.75)); const head = P(s, o, -1.2), dir = new THREE.Vector3(m.tx, 0, -m.ty);
       beam('stone', foot.clone().setY(g - .3), foot.clone().setY(g + .5), .95, .95, STONE, dir); beam('stone', foot.clone().setY(g + .5), foot.clone().setY(g + .62), .75, .75, STONE, dir);
       beam('steel', foot.clone().setY(g + .6), head, .44, .09, G, dir); for (const k of [-.2, .2]) { const d = new THREE.Vector3(m.ty, 0, m.tx).multiplyScalar(k); beam('steel', foot.clone().setY(g + .6).add(d), head.clone().add(d), .05, .4, GD, dir); }
       for (const [dir2, r] of [[1, 1], [-1, 1]]) { let p = P(s, o, -1.25 - 1.5); for (let k = 1; k <= 7; k++) { const t = k / 7 * Math.PI / 2, q = P(s + dir2 * (1 - Math.cos(t)) * 2.1, o, -1.25 - 1.5 * (1 - Math.sin(t))); beam('steel', p, q, .3, .07, G); if (k % 2) beam('steel', q, P(s + dir2 * (1 - Math.cos(t)) * 2.1, o, -1.2), .06, .06, GD, dir); p = q; } }
@@ -109,5 +109,5 @@ export function buildViaduct(world, ground, scene) {
     train.children.forEach((g, i) => { const s = head - i * CAR - CAR / 2; g.visible = s > 6 && s < end; if (!g.visible) return; const m = at(s), a = P(s - 4, m.gap / 2, .02), b = P(Math.min(len - 1, s + 4), m.gap / 2, .02); g.position.addVectors(a, b).multiplyScalar(.5); g.lookAt(a); });
   };
   update(25);
-  return { update, train, solid, count: Object.fromEntries(Object.entries(bins).map(([k, v]) => [k, v.length])), clear: b => b.h < 9 && b.walls[0][0].some(p => mid.some(m => (m.x - p[0]) ** 2 + (m.y - p[1]) ** 2 < 81)) };
+  return { update, train, solid, under, count: Object.fromEntries(Object.entries(bins).map(([k, v]) => [k, v.length])), clear: b => b.h < 9 && b.walls[0][0].some(p => mid.some(m => (m.x - p[0]) ** 2 + (m.y - p[1]) ** 2 < 81)) };
 }

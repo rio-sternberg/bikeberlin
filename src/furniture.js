@@ -2,6 +2,8 @@ import * as THREE from 'three/webgpu';
 import { Kit, V, isStill, kitMaterial, scatter } from './kit.js';
 import { parkedBike } from './bike.js';
 import { rng } from './facade.js';
+import { vec3 } from 'three/tsl';
+import { night } from './night.js';
 
 const GREY = '#6d7274', DARK = '#26292b', GREEN = '#24382c';
 
@@ -49,5 +51,6 @@ export function buildFurniture(world, ground, scene, F, props = {}) {
   { const k = new Kit(.7); for (const [x, c] of [[-.7, '#20262a'], [0, '#8a6a1c'], [.7, '#24508a']]) { k.box(.58, .95, .6, x, .58, 0, '#25282a').box(.62, .07, .68, x, 1.09, 0, c, -.06); for (const s of [-1, 1]) k.tube(V(x + s * .22, .1, -.25), V(x + s * .28, .1, -.25), .1, '#111'); } K.muell = k.done(); }
   for (const k in on) scatter(scene, K[k], mat, on[k], { kisten: 80, eimerblumen: 80, stange: 80, muell: 60, tisch: 90, buegel: 90, poller: 90, bank: 120, lampe: 320, ampel: 260 }[k] ?? 160);
   ['#1f4e79', '#8c1d18', '#1d1f21', '#5d7a66'].forEach((c, i) => scatter(scene, parkedBike(c), mat, bikes[i], 95));
-  return { solid, lamps: on.ampel ?? [], tables: on.tisch ?? [], stops: [...on.halte.map(([x, , z]) => [x, -z, 5, 5]), ...on.ampel.map(([x, , z], i) => [x, -z, i % 3 ? 0 : 2, 1.6])], count: { ...Object.fromEntries(Object.entries(on).map(([k, l]) => [k, l.length])), raeder: bikes.flat().length } };
+  { const bulb = new THREE.MeshBasicNodeMaterial(); bulb.colorNode = vec3(1, .74, .42).mul(night.mul(7).add(.62)); scatter(scene, new THREE.SphereGeometry(.18, 16, 10).scale(1, .75, 1).translate(0, 4.815, .87), isStill(bulb), on.lampe ?? [], 420); }
+  return { solid, street: on.lampe ?? [], lamps: on.ampel ?? [], tables: on.tisch ?? [], stops: [...on.halte.map(([x, , z]) => [x, -z, 5, 5]), ...on.ampel.map(([x, , z], i) => [x, -z, i % 3 ? 0 : 2, 1.6])], count: { ...Object.fromEntries(Object.entries(on).map(([k, l]) => [k, l.length])), raeder: bikes.flat().length } };
 }

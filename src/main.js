@@ -16,7 +16,9 @@ import { buildPeople } from './people.js';
 import { buildTraffic } from './traffic.js';
 import { makeSound } from './sound.js';
 import { makeRide } from './ride.js';
+import { buildTownLight, night, nightDome } from './night.js';
 
+const bar = v => { const e = document.getElementById('bar'); if (e) e.style.transform = `scaleX(${v})`; }; bar(.05);
 const renderer = new THREE.WebGPURenderer({ antialias: false });
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = .62;
@@ -37,14 +39,12 @@ const sky = new SkyMesh();
 sky.scale.setScalar(3000);
 sky.turbidity.value = 3; sky.rayleigh.value = 1.1; sky.mieCoefficient.value = .004; sky.mieDirectionalG.value = .8;
 sky.sunPosition.value.copy(sunDir);
-const skyScene = new THREE.Scene(); skyScene.add(sky);
+const skyScene = new THREE.Scene(); skyScene.add(sky); const dome = nightDome(); let mirror;
 { // what glass and car paint mirror: a street with houses all round, bright where the sun falls
   const c = document.createElement('canvas'); c.width = 2048; c.height = 256; const g = c.getContext('2d'), W = 2048; for (let x = 0, i = 0; x < W; i++) { const w = 90 + (i * 53 % 80), a = (x + w / 2) / W * Math.PI * 2, sunny = Math.max(0, Math.cos(a - Math.atan2(-sunDir.x, -sunDir.z))), v = .34 + .66 * sunny, top = 10 + i * 37 % 46, t = [[232, 214, 176], [214, 208, 196], [222, 178, 146], [200, 206, 204]][i % 4].map(q => q * v | 0); g.fillStyle = `rgb(${t})`; g.fillRect(x, top, w, 256); g.fillStyle = 'rgba(28,32,38,.85)'; for (let y = top + 14; y < 200; y += 30) for (let q = x + 8; q < x + w - 12; q += 20) g.fillRect(q, y, 9, 17); g.fillStyle = 'rgba(30,28,26,.8)'; g.fillRect(x + 4, 214, w - 8, 34); x += w; }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; const houses = new THREE.Mesh(new THREE.CylinderGeometry(20, 20, 13, 48, 1, true), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, transparent: true, color: new THREE.Color(3.1, 3, 2.85) })); houses.position.y = 4.5; const floor = new THREE.Mesh(new THREE.CircleGeometry(20, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .93, .84) })); floor.position.y = -1.9; skyScene.add(houses, floor);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; const houses = new THREE.Mesh(new THREE.CylinderGeometry(20, 20, 13, 48, 1, true), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, transparent: true, color: new THREE.Color(3.1, 3, 2.85) })); houses.position.y = 4.5; const floor = new THREE.Mesh(new THREE.CircleGeometry(20, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .93, .84) })); floor.position.y = -1.9; skyScene.add(houses, floor); mirror = [houses.material.color, floor.material.color];
 }
-scene.environment = new THREE.PMREMGenerator(renderer).fromScene(skyScene).texture;
-scene.environmentIntensity = .56;
-scene.add(sky);
+
 scene.fog = new THREE.FogExp2(0xaec2d6, .0013);
 
 const sun = new THREE.DirectionalLight(0xffd9a6, 8.5);
@@ -62,6 +62,7 @@ const viaduct = buildViaduct(world, ground, scene);
 world.buildings = world.buildings.filter(b => !viaduct.clear(b));
 const houses = buildHouses(world, ground, scene);
 
+bar(.2); await new Promise(r => setTimeout(r));
 const field = makeField(world);
 const { lines } = buildStreets(world, ground, scene, field);
 const trees = await buildTrees(world, ground, scene, field);
@@ -85,18 +86,30 @@ const view = name => {
   sunAt(x + (a - x) * .4, y + (b - y) * .4);
 };
 // The shadow follows in whole shadow-map pixels, otherwise edges crawl while riding.
-const sx = new THREE.Vector3(0, 1, 0).cross(sunDir).normalize(), sy = sunDir.clone().cross(sx), texel = 260 / 4096;
-function sunAt(x, y) {
+const sx = new THREE.Vector3(), sy = new THREE.Vector3(), texel = 260 / 4096;
+function sunAt(x, y) { sx.set(0, 1, 0).cross(sunDir).normalize(); sy.copy(sunDir).cross(sx);
   const t = new THREE.Vector3(x, 0, -y), u = Math.round(t.dot(sx) / texel) * texel, v = Math.round(t.dot(sy) / texel) * texel;
   sun.target.position.copy(sx).multiplyScalar(u).addScaledVector(sy, v).addScaledVector(sunDir, t.dot(sunDir)); sun.position.copy(sun.target.position).addScaledVector(sunDir, 350);
 }
+const town = buildTownLight({ scene, ground, F: field, lamps: furniture.street, glow: houses.glow, under: viaduct.under });
+// Three times of day. The surroundings that things mirror are drawn once for each.
+const TIMES = [{ name: 'Nachmittag', at: [63, -38], sun: 0xffd9a6, power: 8.5, env: .56, fog: 0xaec2d6, thick: .0013, night: 0, expo: .62, walls: [3.1, 3, 2.85], floor: [1, .93, .84] },
+  { name: 'Abend', at: [83.5, -62], sun: 0xff9a52, power: 5.2, env: .5, fog: 0xc9a892, thick: .0019, night: .42, expo: .78, walls: [2.1, 1.5, 1.15], floor: [.5, .43, .4] },
+  { name: 'Nacht', at: [52, 24], sun: 0x9fb6ff, power: .16, env: 1, fog: 0x15151b, thick: .0034, night: 1, expo: 1.12, walls: [.16, .12, .085], floor: [.14, .1, .07] }];
+let time = 0; const pmrem = new THREE.PMREMGenerator(renderer), envs = [];
+function setTime(i) {
+  const t = TIMES[time = i]; sunDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(t.at[0]), THREE.MathUtils.degToRad(t.at[1])); if (i < 2) sky.sunPosition.value.copy(sunDir); sky.visible = i < 2; dome.visible = i === 2; mirror[0].setRGB(...t.walls); mirror[1].setRGB(...t.floor);
+  if (!envs[i]) { skyScene.add(sky, dome); envs[i] = pmrem.fromScene(skyScene).texture; } scene.add(sky, dome); scene.environment = envs[i]; scene.environmentIntensity = t.env; scene.fog.color.set(t.fog); scene.fog.density = t.thick; sun.color.set(t.sun); sun.intensity = t.power; night.value = t.night; renderer.toneMappingExposure = t.expo; sunAt(ride?.state.x ?? camera.position.x, ride?.state.y ?? -camera.position.z);
+}
+bar(.28); await new Promise(r => setTimeout(r));
 const people = buildPeople({ world, ground, scene, F: field, lines, solids: [...trees.solid, ...furniture.solid, ...viaduct.solid], tables: furniture.tables, stops: furniture.stops });
 const traffic = buildTraffic({ world, ground, scene, F: field, people, lamps: furniture.lamps });
 const query = new URLSearchParams(location.search), still = query.has('view') || query.has('bench');
 const ride = still ? null : makeRide({ world, ground, scene, camera, F: field, sunAt, people, solids: { cars: cars.solid, moving: traffic.boxes, round: [...trees.solid, ...furniture.solid, ...viaduct.solid] } });
 const sound = makeSound({ F: field, viaduct, traffic, people, trees });
-if (still) view(query.get('view'));
-window.__bb = { houses: houses.stats, viaduct, ride, people, traffic, sound, trees, cars, furniture, view, renderer, scene, camera, sun, VIEWS };
+setTime(Math.max(0, ['tag', 'abend', 'nacht'].indexOf(query.get('zeit')))); if (still) view(query.get('view'));
+addEventListener('keydown', e => { if (e.code !== 'KeyN' || e.repeat || e.metaKey || e.ctrlKey) return; const c = renderer.domElement; c.style.transition = 'opacity .35s'; c.style.opacity = 0; setTimeout(() => { setTime((time + 1) % 3); setTimeout(() => { c.style.opacity = 1; }, 120); }, 360); });
+window.__bb = { setTime, night, houses: houses.stats, viaduct, ride, people, traffic, sound, trees, cars, furniture, view, renderer, scene, camera, sun, VIEWS };
 // Contact shadows, temporal smoothing, a little glow and film contrast
 const pipeline = new THREE.RenderPipeline(renderer), main = pass(scene, camera);
 setScale = () => { const v = renderer.getDrawingBufferSize(new THREE.Vector2()); const k = Math.min(1, Math.max(.45, Math.sqrt(620000 / (v.x * v.y)))); main.setResolutionScale(k); small?.setResolutionScale(k); }; setScale();
@@ -113,14 +126,14 @@ pipeline.outputColorTransform = false;
 pipeline.outputNode = vec4(saturation(mix(film.rgb, curve(film.rgb.clamp(0, 1)), .55), 1.14), 1);
 // Draw everything once behind the curtain, so no shader has to be built in the middle of the ride.
 { const was = []; scene.traverse(o => { if (!o.isMesh && !o.isInstancedMesh) return; was.push([o, o.visible, o.frustumCulled, o.count, o.geometry.instanceCount]); o.visible = true; o.frustumCulled = false; if (o.isInstancedMesh && o.count < 2) o.count = Math.min(2, o.instanceMatrix.count); if (o.geometry.isInstancedBufferGeometry && !o.geometry.instanceCount) o.geometry.instanceCount = 1; });
-  trackCamera(camera); pipeline.render(); await renderer.backend.device?.queue.onSubmittedWorkDone?.(); for (const [o, v, f, c, n] of was) { o.visible = v; o.frustumCulled = f; if (o.isInstancedMesh) o.count = c; if (o.geometry.isInstancedBufferGeometry) o.geometry.instanceCount = n; } }
+  trackCamera(camera); const t0 = performance.now(), make = renderer.compileAsync.bind(renderer); renderer.compileAsync = (a, b, c) => make(a, b, c, e => { bar(.35 + .65 * e.loaded / e.total); }); await main.compileAsync(renderer); renderer.compileAsync = make; const t1 = performance.now(); pipeline.render(); window.__bb.start = [t0 | 0, t1 - t0 | 0, performance.now() - t1 | 0]; await renderer.backend.device?.queue.onSubmittedWorkDone?.(); for (const [o, v, f, c, n] of was) { o.visible = v; o.frustumCulled = f; if (o.isInstancedMesh) o.count = c; if (o.geometry.isInstancedBufferGeometry) o.geometry.instanceCount = n; } }
 document.getElementById('msg').remove();
 let then = performance.now();
 const prof = window.__bb.prof = {}, clock = (n, f) => { const t = performance.now(); f(); const d = performance.now() - t, p = prof[n] ??= [0, 0, 0]; p[0] += d; p[1]++; p[2] = Math.max(p[2], d); };
 renderer.setAnimationLoop(t => {
   const dt = Math.min(.05, Math.max(0, t - then) / 1000), now = t / 1000; then = t;
   clock('bahn', () => viaduct.update(now + 20)); clock('rad', () => ride?.step(dt)); clock('verkehr', () => traffic.update(dt, now, ride?.state, camera)); clock('leute', () => people.update(dt, now, camera)); clock('ton', () => sound.update(dt, ride?.state, ride?.key, camera));
-  trackCamera(camera); clock('haeuser', () => houses.lod(camera)); clock('baeume', () => trees.lod(camera)); clock('pools', () => updatePools(camera)); clock('bild', () => pipeline.render());
+  town.beams(ride?.state, traffic.all); trackCamera(camera); clock('haeuser', () => houses.lod(camera)); clock('baeume', () => trees.lod(camera)); clock('pools', () => updatePools(camera)); clock('bild', () => pipeline.render());
 });
 
 if (location.search.includes('bench')) setTimeout(async () => {

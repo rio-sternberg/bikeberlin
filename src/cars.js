@@ -3,6 +3,7 @@ import { Discard, Fn, attribute, float, floor, fract, fwidth, max, min, mix, mx_
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng } from './facade.js';
 import { Kit, V, isStill, kitMaterial, pool } from './kit.js';
+import { night } from './night.js';
 
 const lerp = THREE.MathUtils.lerp;
 const curve = pts => x => { if (x <= pts[0][0]) return pts[0][1]; for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const t = (x - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]), s = t * t * (3 - 2 * t); return lerp(pts[i - 1][1], pts[i][1], (s + t) / 2); } return pts.at(-1)[1]; };
@@ -58,7 +59,7 @@ export function build(t, fine = 1) {
 }
 
 // Lamps, grille, bumpers, shut lines and dirt are drawn into the bodywork, so they follow its curves.
-export function paintMaterial({ L, W, belt, nose, cab: [, , , c3], wb, r: R, doors }) {
+export function paintMaterial({ L, W, belt, nose, cab: [, , , c3], wb, r: R, doors }, driving = false) {
   const m = new THREE.MeshPhysicalNodeMaterial({ clearcoat: 1, clearcoatRoughness: .05, side: THREE.DoubleSide }), h = L / 2, p = positionGeometry, s = p.x.abs(), y = p.y, z = p.z;
   const above = (v, a, e = .004) => smoothstep(float(a).sub(e), float(a).add(e), v), band = (v, a, b, e) => above(v, a, e).mul(above(v, b, e).oneMinus()), gap = (d, w = .0035) => smoothstep(float(w), float(w).add(max(fwidth(d), .002)), d.abs()).oneMinus();
   const f = float(h).sub(z), b = z.add(h), head = band(y, f.mul(.1).add(nose - .245), f.mul(.17).add(nose - .125)).mul(above(z, h - .5)).mul(above(s, W / 2 - .56)).mul(above(y, nose - .02).oneMinus());
@@ -72,7 +73,7 @@ export function paintMaterial({ L, W, belt, nose, cab: [, , , c3], wb, r: R, doo
   const body = mix(attribute('tint', 'vec3'), vec3(.2, .18, .15), dust);
   m.colorNode = Fn(() => { const a = min(vec2(z.sub(wb), y.sub(R)).length(), vec2(z.add(wb), y.sub(R)).length()); Discard(a.lessThan(R + .056).and(s.greaterThan(W / 2 - .34)).and(y.lessThan(belt - .06))); let c = mix(body, vec3(.004), cut); c = mix(c, mix(vec3(.018), vec3(.006), slat.mul(max(grille, intake))), black); c = mix(c, red, tail); return mix(c, lens, head); })();
   const smoothPart = max(head, tail); m.roughnessNode = mix(mix(mix(float(.34), float(.6), dust), float(.7), black), float(.08), smoothPart); m.metalnessNode = float(.2).mul(black.oneMinus()).mul(smoothPart.oneMinus()); m.clearcoatNode = mix(float(1).sub(dust.mul(1.6)), float(0), black.mul(smoothPart.oneMinus()));
-  m.emissiveNode = vec3(.5, .55, .6).mul(drl).mul(head).add(vec3(.25, .008, .004).mul(glowRow).mul(tail)); return m;
+  m.emissiveNode = vec3(.5, .55, .6).mul(drl).mul(head).add(vec3(.25, .008, .004).mul(glowRow).mul(tail)).mul(night.mul(driving ? 7 : -1).add(1)).add(driving ? vec3(1, .95, .85).mul(eye).mul(head).mul(night).mul(14).add(vec3(1, .03, .015).mul(tail).mul(night).mul(.7)) : vec3(0)); return m;
 }
 
 // Plates look right but cannot belong to anyone: real numbers never start with a zero.
