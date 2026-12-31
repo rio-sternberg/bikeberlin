@@ -14,6 +14,7 @@ import { buildFurniture } from './furniture.js';
 import { trackCamera, updatePools } from './kit.js';
 import { buildPeople } from './people.js';
 import { buildTraffic } from './traffic.js';
+import { buildBirds } from './birds.js';
 import { makeSound } from './sound.js';
 import { makeRide } from './ride.js';
 import { buildTownLight, night, nightDome, sunWay } from './night.js';
@@ -104,12 +105,14 @@ function setTime(i) {
 bar(.28); await new Promise(r => setTimeout(r));
 const people = buildPeople({ world, ground, scene, F: field, lines, solids: [...trees.solid, ...furniture.solid, ...viaduct.solid], tables: furniture.tables, stops: furniture.stops });
 const traffic = buildTraffic({ world, ground, scene, F: field, people, lamps: furniture.lamps });
+people.fleet = traffic.all;
+const birds = buildBirds({ ground, F: field, scene, solids: [...trees.solid, ...furniture.solid, ...viaduct.solid], places: [...furniture.tables.filter((t, i) => i % 23 === 4).map(([x, , z]) => [x + 1.6, -z + 1.2]), [-41, -92], [-9, -34], [-6, -118], [6, 40], [-70, -131]].filter(([x, y]) => field.wallAt(x, y) > .9 && field.roadAt(x, y) > .3).slice(0, 11) });
 const query = new URLSearchParams(location.search), still = query.has('view') || query.has('bench');
 const ride = still ? null : makeRide({ world, ground, scene, camera, F: field, sunAt, people, solids: { cars: cars.solid, moving: traffic.boxes, round: [...trees.solid, ...furniture.solid, ...viaduct.solid] } });
 const sound = makeSound({ F: field, viaduct, traffic, people, trees });
 setTime(Math.max(0, ['tag', 'abend', 'nacht'].indexOf(query.get('zeit')))); if (still) view(query.get('view'));
 addEventListener('keydown', e => { if (e.code !== 'KeyN' || e.repeat || e.metaKey || e.ctrlKey) return; const c = renderer.domElement; c.style.transition = 'opacity .35s'; c.style.opacity = 0; setTimeout(() => { setTime((time + 1) % 3); setTimeout(() => { c.style.opacity = 1; }, 120); }, 360); });
-window.__bb = { setTime, night, houses: houses.stats, viaduct, ride, people, traffic, sound, trees, cars, furniture, view, renderer, scene, camera, sun, VIEWS };
+window.__bb = { birds, setTime, night, houses: houses.stats, viaduct, ride, people, traffic, sound, trees, cars, furniture, view, renderer, scene, camera, sun, VIEWS };
 // Contact shadows, temporal smoothing, a little glow and film contrast
 const pipeline = new THREE.RenderPipeline(renderer), main = pass(scene, camera);
 setScale = () => { const v = renderer.getDrawingBufferSize(new THREE.Vector2()); const k = Math.min(1, Math.max(.45, Math.sqrt(620000 / (v.x * v.y)))); main.setResolutionScale(k); small?.setResolutionScale(k); }; setScale();
@@ -132,7 +135,7 @@ let then = performance.now();
 const prof = window.__bb.prof = {}, clock = (n, f) => { const t = performance.now(); f(); const d = performance.now() - t, p = prof[n] ??= [0, 0, 0]; p[0] += d; p[1]++; p[2] = Math.max(p[2], d); };
 renderer.setAnimationLoop(t => {
   const dt = Math.min(.05, Math.max(0, t - then) / 1000), now = t / 1000; then = t;
-  clock('bahn', () => viaduct.update(now + 20)); clock('rad', () => ride?.step(dt)); clock('verkehr', () => traffic.update(dt, now, ride?.state, camera)); clock('leute', () => people.update(dt, now, camera)); clock('ton', () => sound.update(dt, ride?.state, ride?.key, camera));
+  clock('bahn', () => viaduct.update(now + 20)); clock('rad', () => ride?.step(dt)); clock('verkehr', () => traffic.update(dt, now, ride?.state, camera)); clock('leute', () => people.update(dt, now, camera)); clock('tauben', () => birds.update(dt, ride?.state, camera)); clock('ton', () => sound.update(dt, ride?.state, ride?.key, camera));
   town.beams(ride?.state, traffic.all); trackCamera(camera); clock('haeuser', () => houses.lod(camera)); clock('baeume', () => trees.lod(camera)); clock('pools', () => updatePools(camera)); clock('bild', () => pipeline.render());
 });
 
