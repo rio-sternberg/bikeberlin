@@ -15,14 +15,15 @@ export function trackCamera(cam) { cam.updateMatrixWorld(); lastVP.value.copy(no
 // Many copies of a few shapes, one draw call per shape, holding only what is near and in view.
 const pools = [], look = new THREE.Vector3(); let last = null;
 export function pool(scene, parts, items, far, keep = 28) { // parts: [[geometry, material, castShadow]], items: [{ m, c }]
-  if (!items.length) return; const n = items.length, mesh = parts.map(([g, m, cast]) => { const o = new THREE.InstancedMesh(g, m, n); if (items[0].c) o.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); o.castShadow = cast; o.receiveShadow = true; o.frustumCulled = false; o.count = 0; o.visible = false; scene.add(o); return o; });
+  if (!items.length) return; const n = items.length, mesh = parts.map(([g, m, cast, dye = 'all']) => { const o = new THREE.InstancedMesh(g, m, n); if (items[0].c && dye !== 'none') { o.dye = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); if (dye === 'tint') g.setAttribute('tint', o.dye); else o.instanceColor = o.dye; } // tint: the material decides where the colour goes
+  o.castShadow = cast; o.receiveShadow = true; o.frustumCulled = false; o.count = 0; o.visible = false; scene.add(o); return o; });
   pools.push({ mesh, items, far, keep });
 }
 export function updatePools(cam) {
   cam.getWorldDirection(look); const e = cam.position, l = Math.hypot(look.x, look.z) || 1, lx = look.x / l, lz = look.z / l, cone = Math.cos(Math.min(1.5, Math.atan(Math.tan(cam.fov * Math.PI / 360) * cam.aspect) + .35)), steep = Math.abs(look.y) > .6;
   if (last && last[0].distanceTo(e) < 4 && last[1].dot(look) > .985) return; last = [e.clone(), look.clone()];
-  for (const { mesh, items, far, keep } of pools) { let n = 0; for (const { m, c } of items) { const t = m.elements, dx = t[12] - e.x, dz = t[14] - e.z, d = Math.hypot(dx, dz); if (d > far || (d > keep && !steep && dx * lx + dz * lz < d * cone)) continue; for (const o of mesh) { m.toArray(o.instanceMatrix.array, n * 16); if (c) c.toArray(o.instanceColor.array, n * 3); } n++; }
-    for (const o of mesh) { o.count = n; o.visible = n > 0; for (const [b, k] of [[o.instanceMatrix, 16], [o.instanceColor, 3]]) if (b) { b.clearUpdateRanges(); b.addUpdateRange(0, n * k); b.needsUpdate = true; } } }
+  for (const { mesh, items, far, keep } of pools) { let n = 0; for (const { m, c } of items) { const t = m.elements, dx = t[12] - e.x, dz = t[14] - e.z, d = Math.hypot(dx, dz); if (d > far || (d > keep && !steep && dx * lx + dz * lz < d * cone)) continue; for (const o of mesh) { m.toArray(o.instanceMatrix.array, n * 16); if (o.dye) c.toArray(o.dye.array, n * 3); } n++; }
+    for (const o of mesh) { o.count = n; o.visible = n > 0; for (const [b, k] of [[o.instanceMatrix, 16], [o.dye, 3]]) if (b) { b.clearUpdateRanges(); b.addUpdateRange(0, n * k); b.needsUpdate = true; } } }
 }
 
 // Collects simple solids with a colour each and melts them into one geometry, so one object is one draw call.
