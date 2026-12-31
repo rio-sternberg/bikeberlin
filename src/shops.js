@@ -2,43 +2,40 @@ import * as THREE from 'three/webgpu';
 import { rng } from './random.js';
 
 const C = c => new THREE.Color(c), DARK = '#1d1f20', ANTH = '#34383a', WHITE = '#cfccc2', WOOD = '#4d3322', OLIVE = '#39402f', GREEN = '#1c3129', WINE = '#46191b', BLUE = '#1f2f45';
-// What the map calls it -> how it looks: names (invented), frame colours, words on the glass, awning chance, sign style
+// What the map calls it -> how it looks: frame colours, words on the glass, awning chance, sign style
 export const KIND = [
-  { id: 'spaeti', names: ['Späti Morgenrot', 'Getränke Kiezkönig', 'Spätkauf 24', 'Tabak Tietze', 'Späti Ecke'], frame: [WHITE, ANTH, DARK], words: ['Kalte Getränke', 'Internet · Tabak · Presse', 'Pakete'], awn: .55, sign: 'box', word: 'SPÄTI' },
-  { id: 'baecker', names: ['Bäckerei Wuttke', 'Backstube Kornblum', 'Brot & Söhne'], frame: [WOOD, ANTH, WHITE], words: ['Kaffee · Kuchen', 'Belegte Brötchen', 'Sauerteig'], awn: .7, sign: 'band', word: 'BROT' },
-  { id: 'cafe', names: ['Café Lindenhof', 'Kaffee Kranich', 'Eis & Ernst', 'Rösterei Nebel', 'Milchbart', 'Café Pusteblume'], frame: [WOOD, GREEN, DARK, WHITE], words: ['Frühstück bis 16 Uhr', 'Flat White · Kuchen', 'Hafermilch? Klar.'], awn: .6, sign: 'letters', word: 'KAFFEE' },
-  { id: 'restaurant', names: ['Trattoria Olmo', 'Phở Hoa Mai', 'Zum Kastanienbaum', 'Meze Leyla', 'Osteria Nord', 'Tapas Rubio', 'Sushi Kaze', 'Wirtshaus Knack', 'Curryhaus Lotus'], frame: [WOOD, DARK, WINE, GREEN], words: ['Mittagstisch 12–16', 'Reservierung erwünscht', 'Hausgemacht'], awn: .65, sign: 'letters', word: 'KÜCHE' },
-  { id: 'imbiss', names: ['Döner Doppelstern', 'Falafel Zahra', 'Pizza Pronto', 'Burger Bude', 'Currywurst Kalle', 'Nudelbox'], frame: [ANTH, WHITE, '#6b6f70'], words: ['Döner · Dürüm · Pommes', 'Zum Mitnehmen', 'Vegan möglich'], awn: .5, sign: 'box', word: 'IMBISS' },
-  { id: 'bar', names: ['Bar Nachtfalter', 'Zur letzten Runde', 'Kneipe Krähe', 'Keller 9', 'Mondschein Bar'], frame: [DARK, WINE, WOOD], words: ['Täglich ab 18 Uhr', 'Bier vom Fass', 'Heute Konzert'], awn: .2, sign: 'letters', word: 'BAR' },
-  { id: 'friseur', names: ['Salon Zickzack', 'Haarwerk', 'Barbier Selim', 'Kopfsache', 'Schnittstelle', 'Nagelstudio Li'], frame: [WHITE, ANTH, DARK], words: ['Waschen · Schneiden · Föhnen', 'Ohne Termin', 'Damen · Herren · Kinder'], awn: .15, sign: 'letters', word: 'FRISEUR' },
-  { id: 'mode', names: ['Zweite Liebe', 'Kleiderkammer', 'Nähstube Faden', 'Atelier Rosa Wolf', 'Schuh & Sohle', 'Fräulein Fink'], frame: [WHITE, DARK, WOOD, OLIVE], words: ['Vintage & Neu', 'Made in Berlin', 'Sale −30 %'], awn: .3, sign: 'letters', word: 'MODE' },
-  { id: 'supermarkt', names: ['Bio Bohne', 'Kiezmarkt', 'Frischmarkt Allee'], frame: [ANTH, '#6b6f70'], words: ['Mo–Sa 7–22 Uhr', 'Frisch aus der Region'], awn: .1, sign: 'box', word: 'MARKT' },
-  { id: 'apotheke', names: ['Kiezapotheke', 'Kastanien-Apotheke'], frame: [WHITE, WOOD], words: ['Notdienst siehe Aushang', 'Beratung · Impfung'], awn: .2, sign: 'letters', word: 'APOTHEKE' },
-  { id: 'blumen', names: ['Blumen Marlene', 'Blütenrausch'], frame: [OLIVE, GREEN, WHITE], words: ['Sträuße · Pflanzen', 'Lieferung im Kiez'], awn: .7, sign: 'letters', word: 'BLUMEN' },
-  { id: 'buch', names: ['Buchladen Eule', 'Plattenkiste', 'Papier & Tinte', 'Seitenweise'], frame: [WOOD, GREEN, BLUE], words: ['Bücher für alle', 'Bestellt bis 17 Uhr – morgen da', 'An- und Verkauf'], awn: .45, sign: 'letters', word: 'BÜCHER' },
-  { id: 'rad', names: ['Radwerk 27', 'Speiche & Kette', 'Kiezrad'], frame: [ANTH, DARK], words: ['Reparatur sofort', 'Gebrauchte Räder'], awn: .15, sign: 'band', word: 'RAD' },
-  { id: 'deko', names: ['Galerie Leerstand', 'Möbel Nordlicht', 'Werkstatt Ton', 'Kleinkram', 'Lampen Lux', 'Spielwaren Purzel'], frame: [WHITE, DARK, ANTH, WOOD], words: ['Ausstellung bis 30. 11.', 'Design · Vintage', 'Geschenke'], awn: .2, sign: 'letters', word: 'GALERIE' },
-  { id: 'buero', names: ['Praxis am Viadukt', 'Kanzlei Birke', 'Architektur Büro Nord', 'Zahnarztpraxis', 'Studio Halbzeit'], frame: [ANTH, WHITE, '#6b6f70'], words: ['Termine nach Vereinbarung', 'Bitte klingeln'], awn: .02, sign: 'letters', word: 'PRAXIS' },
-  { id: 'kita', names: ['Kita Sausewind', 'Kinderladen Knirpse'], frame: [WHITE, OLIVE], words: ['Kinderladen'], awn: .05, sign: 'letters', word: 'KITA' },
-  { id: 'leer', names: ['Zu vermieten'], frame: [DARK, ANTH, WOOD], words: ['Zu vermieten'], awn: 0, sign: 'none', word: '' },
-  { id: 'service', names: ['Optik Klarblick', 'Schuster Emil', 'Waschsalon Schaum', 'Handy Klinik', 'Schlüsseldienst Kiez', 'Fitness Hinterhof'], frame: [WHITE, ANTH, '#6b6f70'], words: ['Annahme · Abholung', 'Reparatur in 1 Stunde', 'Mo–Fr 10–19 Uhr'], awn: .25, sign: 'box', word: 'SERVICE' },
+  { id: 'spaeti', frame: [WHITE, ANTH, DARK], words: ['Kalte Getränke', 'Internet · Tabak · Presse', 'Pakete'], awn: .55, sign: 'box', word: 'SPÄTI' },
+  { id: 'baecker', frame: [WOOD, ANTH, WHITE], words: ['Kaffee · Kuchen', 'Belegte Brötchen', 'Sauerteig'], awn: .7, sign: 'band', word: 'BROT' },
+  { id: 'cafe', frame: [WOOD, GREEN, DARK, WHITE], words: ['Frühstück bis 16 Uhr', 'Flat White · Kuchen', 'Hafermilch? Klar.'], awn: .6, sign: 'letters', word: 'KAFFEE' },
+  { id: 'restaurant', frame: [WOOD, DARK, WINE, GREEN], words: ['Mittagstisch 12–16', 'Reservierung erwünscht', 'Auch zum Mitnehmen'], awn: .65, sign: 'letters', word: 'KÜCHE' },
+  { id: 'imbiss', frame: [ANTH, WHITE, '#6b6f70'], words: ['Zum Mitnehmen', 'Heiß & frisch', 'Auch vegan'], awn: .5, sign: 'box', word: 'IMBISS' },
+  { id: 'bar', frame: [DARK, WINE, WOOD], words: ['Täglich ab 18 Uhr', 'Bier vom Fass', 'Heute Konzert'], awn: .2, sign: 'letters', word: 'BAR' },
+  { id: 'friseur', frame: [WHITE, ANTH, DARK], words: ['Ohne Termin', 'Termine auch online'], awn: .15, sign: 'letters', word: 'SALON' },
+  { id: 'mode', frame: [WHITE, DARK, WOOD, OLIVE], words: ['Neue Kollektion', 'Sale −30 %', 'Mo–Sa 11–20 Uhr'], awn: .3, sign: 'letters', word: 'MODE' },
+  { id: 'supermarkt', frame: [ANTH, '#6b6f70'], words: ['Mo–Sa 7–22 Uhr'], awn: .1, sign: 'box', word: 'MARKT' },
+  { id: 'apotheke', frame: [WHITE, WOOD], words: ['Notdienst siehe Aushang', 'Beratung · Impfung'], awn: .2, sign: 'letters', word: 'APOTHEKE' },
+  { id: 'blumen', frame: [OLIVE, GREEN, WHITE], words: ['Sträuße · Pflanzen', 'Lieferung im Kiez'], awn: .7, sign: 'letters', word: 'BLUMEN' },
+  { id: 'buch', frame: [WOOD, GREEN, BLUE], words: ['Bestellt bis 17 Uhr – morgen da', 'Stöbern erwünscht'], awn: .45, sign: 'letters', word: 'BÜCHER' },
+  { id: 'rad', frame: [ANTH, DARK], words: ['Reparatur sofort', 'Gebrauchte Räder'], awn: .15, sign: 'band', word: 'RAD' },
+  { id: 'deko', frame: [WHITE, DARK, ANTH, WOOD], words: ['Mo–Sa 11–19 Uhr', 'Herzlich willkommen'], awn: .2, sign: 'letters', word: '' },
+  { id: 'buero', frame: [ANTH, WHITE, '#6b6f70'], words: ['Mo–Fr 9–17 Uhr', 'Termine nach Vereinbarung'], awn: .02, sign: 'letters', word: '' },
+  { id: 'kita', frame: [WHITE, OLIVE], words: ['Kinderladen'], awn: .05, sign: 'letters', word: 'KITA' },
+  { id: 'leer', frame: [DARK, ANTH, WOOD], words: ['Zu vermieten'], awn: 0, sign: 'none', word: '' },
+  { id: 'service', frame: [WHITE, ANTH, '#6b6f70'], words: ['Mo–Fr 10–19 Uhr', 'Bitte eintreten'], awn: .25, sign: 'box', word: '' },
 ];
 const FONT = ['700 italic 82px Georgia, serif', '700 78px Futura, "Century Gothic", sans-serif', '800 80px "Helvetica Neue", Arial, sans-serif', '600 84px "Gill Sans", "Trebuchet MS", sans-serif', '700 84px "Avenir Next Condensed", "Arial Narrow", sans-serif', '700 80px Didot, "Times New Roman", serif', '400 86px "Brush Script MT", cursive', '700 74px "American Typewriter", "Courier New", serif'];
 const BAND = [['#17191a', '#e9dfc6'], ['#e6e1d3', '#23352c'], ['#5e1b1d', '#ecdcb9'], ['#1c3b35', '#ead9b4'], ['#26344c', '#e8e6dd'], ['#d8d6cd', '#7d2320'], ['#3b3f41', '#f0eee6'], ['#b98d2c', '#1b1a17']];
 
-// Signs: 2 columns x 32 rows. Lettering fixed straight to the wall is transparent around the letters.
-export const SIGNS = [];
-export function signAtlas() {
-  const c = document.createElement('canvas'), r = rng('schrift'); c.width = 2048; c.height = 4096; const g = c.getContext('2d'); g.textAlign = 'center'; g.textBaseline = 'middle'; let i = 0;
-  for (const [k, K] of KIND.entries()) if (K.sign !== 'none') for (const n of K.names) {
-    if (i > 63) break; const x = i % 2 * 1024, y = (i >> 1) * 128, letters = K.sign === 'letters' && r() < .8, [bg, fg] = BAND[r() * BAND.length | 0]; g.save(); g.beginPath(); g.rect(x, y, 1024, 128); g.clip(); g.font = FONT[r() * FONT.length | 0];
-    if (!letters) { g.fillStyle = K.id === 'spaeti' || K.id === 'imbiss' ? ['#c7352a', '#e5b52b', '#1f5b3a', '#214a86'][i % 4] : bg; g.fillRect(x, y, 1024, 128); g.fillStyle = K.id === 'spaeti' || K.id === 'imbiss' ? '#fbf6ea' : fg; if (K.sign === 'box') { g.globalAlpha = .16; g.fillRect(x, y, 1024, 46); g.globalAlpha = 1; } }
-    else g.fillStyle = K.id === 'apotheke' ? '#b21f1c' : ['#1b1b1b', '#26221c', '#e9e4d6', '#3a2b1e', '#74201d', '#e9e4d6'][r() * 6 | 0];
-    const pale = letters && g.fillStyle === '#e9e4d6'; if (letters) { const f = g.fillStyle; g.fillStyle = pale ? '#2b2823' : '#00000066'; g.fillText(n, x + 516, y + 71, 960); g.fillStyle = f; } g.fillText(n, x + 512, y + 67, 960); g.restore(); SIGNS.push({ k, i, letters }); i++;
-  }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+// Signs carry the shop's real name from OpenStreetMap, in plain lettering of our own, never a logo. Every square of the city draws its names on one sheet of 2048 x 1024.
+export const SHEET = [2048, 1024], LETTER = { spaeti: ['#c7352a', '#e5b52b', '#1f5b3a', '#214a86'] };
+export const grid = n => n <= 64 ? [512, 64] : n <= 105 ? [384, 48] : [256, 32];
+export const signLook = (K, name, dark) => { const r = rng('schild' + name), board = K.sign !== 'letters' || r() < .25, plain = LETTER[K.id === 'imbiss' ? 'spaeti' : K.id], [bg, fg] = plain ? [plain[r() * 4 | 0], '#fbf6ea'] : BAND[r() * BAND.length | 0]; return { board, bg, fg: board ? fg : K.id === 'apotheke' ? '#b21f1c' : dark ? '#e9e4d6' : ['#1b1b1b', '#26221c', '#3a2b1e', '#5f1a18'][r() * 4 | 0] }; };
+export const signText = n => { n = n.replace(/\s+/g, ' ').trim(); for (const cut of [/ [-–|•] /, / \(/, /, /]) if (n.length > 26) n = n.split(cut)[0]; if (n.length > 38) n = n.slice(0, 38).replace(/ \S*$/, ''); return n; };
+export function drawNames(names, [cw, ch]) { // white on black, runs in the background
+  const [W, H] = SHEET, c = new OffscreenCanvas(W, H), g = c.getContext('2d', { willReadFrequently: true }), cols = W / cw | 0; g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  names.forEach((n, i) => { const x = i % cols * cw, y = (i / cols | 0) * ch, r = rng('schrift' + n); if (y + ch > H) return; const f = FONT[r() * FONT.length | 0], size = +f.match(/(\d+)px/)[1] * ch / 128 * 1.12; g.save(); g.beginPath(); g.rect(x + 1, y + 1, cw - 2, ch - 2); g.clip(); const set = q => { g.font = f.replace(/\d+px/, q.toFixed(1) + 'px'); }; set(size); const w = g.measureText(n).width, room = cw * .95; if (w > room) set(size * room / w); g.fillText(n, x + cw / 2, y + ch * .53); g.restore(); });
+  const d = g.getImageData(0, 0, W, H).data, o = new Uint8Array(W * H); for (let i = 0; i < o.length; i++) o[i] = d[i * 4]; return o;
 }
-export const signUV = i => { const x = i % 2 * .5, y = 1 - ((i >> 1) + 1) / 32; return [[x, y], [x + .5, y], [x + .5, y + 1 / 32], [x, y + 1 / 32]]; };
 
 // Paper, stickers, chalk boards and spray paint, on one sheet of 4096 x 4096
 export const DECAL = { poster: [], word: [], flag: [], tag: [], piece: [], stick: [], board: [], film: [] };

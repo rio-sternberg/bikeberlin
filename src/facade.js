@@ -1,13 +1,13 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { attribute, color, float, fract, floor, mix, mx_fractal_noise_float, normalMap, normalGeometry, positionWorld, sin, smoothstep, step, texture, uv, vec2, vec3, bumpMap, dFdx, dFdy, sign as sgn, normalize, cameraPosition, normalWorld, min, max } from 'three/tsl';
+import { attribute, color, fwidth, float, fract, floor, mix, mx_fractal_noise_float, normalMap, normalGeometry, positionWorld, sin, smoothstep, step, texture, uv, vec2, vec3, bumpMap, dFdx, dFdy, sign as sgn, normalize, cameraPosition, normalWorld, min, max } from 'three/tsl';
 import { newell, v3 } from './geo.js';
 import { tex } from './tex.js';
 import { isStill, Kit } from './kit.js';
 import { night } from './night.js';
 
 import { hash, rng } from './random.js';
-import { DECAL, KIND, SIGNS, decalAtlas, displayAtlas, interiorTable, signAtlas, signUV } from './shops.js';
+import { DECAL, KIND, SHEET, decalAtlas, displayAtlas, drawNames, grid, interiorTable, signLook, signText } from './shops.js';
 import { PHOTO, photoFront } from './photohouse.js';
 export { hash, rng };
 const C = c => new THREE.Color(c), pick2 = (r, l) => l[r() * l.length | 0];
@@ -80,10 +80,10 @@ export const HOUSE_PARTS = ['frame', 'sill', 'surround', 'flat', 'gable', 'slab'
 export const houseParts = parts;
 // Works out every wall, window, shop and balcony of the given houses. Runs in the background, so it only returns numbers.
 export function houseData(world, q, scene) {
-  const wall = new Quads(), trim = new Quads(), roof = new Quads(), glass = new Quads(), sign = new Quads(), wood = new Quads(), decal = new Quads(), yard = new Quads(), glowing = [], photos = {}, solid = [], props = {}, shops = (world.shops ?? []).map(([x, y, k, seat]) => ({ x, y, k, seat }));
+  const wall = new Quads(), trim = new Quads(), roof = new Quads(), glass = new Quads(), sign = new Quads(), wood = new Quads(), decal = new Quads(), yard = new Quads(), glowing = [], photos = {}, solid = [], props = {}, shops = (world.shops ?? []).map(([x, y, k, seat, name, own]) => ({ x, y, k, seat, name, own }));
   { const q0 = glass.quad; glass.quad = (a, b, c, d, _, ...rest) => q0.call(glass, a, b, c, d, new THREE.Color(a.distanceTo(b) / 10, a.distanceTo(d) / 10, 0), ...rest); } // panes carry their size instead of a colour
   const inst = Object.fromEntries(HOUSE_PARTS.map(k => [k, []]));
-  const M = new THREE.Matrix4(), stats = { street: 0, yard: 0, plain: 0, windows: 0, shops: 0 };
+  const M = new THREE.Matrix4(), stats = { asked: 0, placed: 0, street: 0, yard: 0, plain: 0, windows: 0, shops: 0 };
 
   const flat = (soup, ring, col, n = newell(ring), holes = []) => { // any polygon, as degenerate quads
     const u = Math.abs(n.y) > .98 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0).cross(n).normalize(), v = n.clone().cross(u);
@@ -95,6 +95,13 @@ export function houseData(world, q, scene) {
       soup.i.push(k, k + 1, k + 2);
     }
   };
+  // Every shop on the map gets a place of its own in the nearest wall, streets first; walls make room for as many as they can hold.
+  const seats = new Map(), names = []; let cells = grid(0);
+  if (shops.length) { const walls = [], ours = new Set(world.buildings), PLACE = 3.1;
+    for (const b of world.around ?? world.buildings) if (!PHOTO[b.id]) for (const [raw] of b.walls) { const [px, py] = raw[0]; if (!shops.some(s => Math.abs(s.x - px) < 75 && Math.abs(s.y - py) < 75)) continue; const ring = raw.map(v3), n = newell(ring); if (Math.abs(n.y) > .3) continue; const U = new THREE.Vector3(0, 1, 0).cross(n).normalize(), us = ring.map(p => p.dot(U)), u0 = Math.min(...us), W = Math.max(...us) - u0, ys = ring.map(p => p.y), y0 = Math.min(...ys); if (W < 3.1 || Math.max(...ys) - y0 < 4 || y0 - b.z0 > 2.5) continue; walls.push({ raw, b, n, U, W, mid: U.clone().multiplyScalar(u0 + W / 2).addScaledVector(n, ring[0].dot(n)), room: Math.max(1, Math.floor((W - (W > 8 ? 2.7 : 0)) / PLACE)), list: [] }); }
+    const open = w => { if (w.open === undefined) { w.open = !q.built(w.mid.x + w.n.x * .8, -(w.mid.z + w.n.z * .8)); w.front = w.open && !!q.facing(w.mid.x + w.n.x * 3, -(w.mid.z + w.n.z * 3)); } return w.open; };
+    const wish = shops.map(s => { const home = q.built(s.x, s.y), l = []; for (const w of walls) { const vx = s.x - w.mid.x, vz = -s.y - w.mid.z, u = vx * w.U.x + vz * w.U.z, out = Math.max(0, Math.abs(u) - w.W / 2 + .5), dep = -(vx * w.n.x + vz * w.n.z), c = out * 1.5 + (dep > 0 ? dep * .8 : -dep * 1.6) + (home && home !== w.b ? 8 : 0); if (c < 34 && open(w)) l.push([c + (w.front ? 0 : 10), w, u]); } l.sort((a, b) => a[0] - b[0]); return { s, l }; }).sort((a, b) => (a.l[0]?.[0] ?? 99) - (b.l[0]?.[0] ?? 99) || a.s.x - b.s.x);
+    for (const { s, l } of wish) { const f = l.find(([, w]) => w.list.length < w.room); if (s.own) stats.asked++; if (!f) continue; f[1].list.push([f[2], s]); if (s.own) stats.placed++; } let n = 0; for (const w of walls) if (w.list.length) { seats.set(w.raw, w.list.sort((a, b) => a[0] - b[0])); if (ours.has(w.b)) n += w.list.length; } cells = grid(n); }
   const clipAbove = (ring, y) => { const o = []; ring.forEach((a, i) => { const b = ring[(i + 1) % ring.length]; if (a.y >= y) o.push(a); if ((a.y > y) !== (b.y > y) && a.y !== y && b.y !== y) o.push(a.clone().lerp(b, (y - a.y) / (b.y - a.y))); }); return o; };
 
   for (const b of world.buildings) {
@@ -111,8 +118,8 @@ export function houseData(world, q, scene) {
       const y0 = Math.min(...ring.map(p => p.y)), at = u => Math.max(...ring.filter((_, i) => Math.abs(us[i] - u) < .05).map(p => p.y));
       const top = Math.min(at(u0), at(u0 + W)), H = top - y0, mid = U.clone().multiplyScalar(u0 + W / 2).addScaledVector(n, ring[0].dot(n));
       const ox = mid.x + n.x * .8, oy = -(mid.z + n.z * .8), hit = q.built(ox, oy), free = !hit;
-      if (W < 1.9 || H < 5 || !free) { flat(wall, ring, base, n); stats.plain++; continue; }
-      const way = q.facing(mid.x + n.x * 3, -(mid.z + n.z * 3)), front = !!way; stats[front ? 'street' : 'yard']++;
+      const list = seats.get(raw) ?? []; if (W < 1.9 || H < (list.length ? 4 : 5) || !free) { flat(wall, ring, base, n); stats.plain++; continue; }
+      const way = q.facing(mid.x + n.x * 3, -(mid.z + n.z * 3)) ?? (list.length ? {} : null), front = !!way; stats[front ? 'street' : 'yard']++;
       const upper = clipAbove(ring, top); if (upper.length > 2) flat(wall, upper, base, n);
       const O = U.clone().multiplyScalar(u0).addScaledVector(n, ring[0].dot(n)); O.y = y0;
       const pt = (u, y, z = 0) => O.clone().addScaledVector(U, u).addScaledVector(n, z).setY(y0 + y);
@@ -130,7 +137,7 @@ export function houseData(world, q, scene) {
       const plan = PHOTO[b.id]; if (plan && Math.abs(W - plan.width) < .3 && front) { // a real house from street photos
         const f = Math.atan2(n.x, n.z); photos[plan.name] ??= new Quads();
         photoFront(plan, { W, H, pt, soup: photos[plan.name], glass, wood, r, glow: glowing, scene, solid: { push: ([u, z]) => { const o = pt(u, 0, z); solid.push([o.x, -o.z, .4]); } }, basis: new THREE.Matrix4().makeBasis(U, new THREE.Vector3(0, 1, 0), n).setPosition(O), prop: (k, u, z, turn = 0) => { const o = pt(u, 0, z); (props[k] ??= []).push([o.x, -o.z, f + turn]); } }); stats.photo = (stats.photo ?? 0) + 1; continue; }
-      const gf = Math.min(gfH, H * .4), nb = Math.max(1, Math.round(W / bayW)), bw = W / nb, topBand = style === 'stuck' ? 1 : .5;
+      const gf = list.length ? Math.max(3.25, Math.min(gfH, Math.max(H * .4, H - .7))) : Math.min(gfH, H * .4), nb = Math.max(1, Math.round(W / bayW)), bw = W / nb, topBand = style === 'stuck' ? 1 : .5;
       const nf = Math.max(1, Math.round((H - gf - topBand) / (style === 'neu' || style === 'ddr' ? 3 : 3.75))), fh = (H - gf - topBand) / nf;
       const wh = Math.min(WIN.h, fh - .75), narrow = bw < WIN.w + .5, busy = front && (['primary', 'secondary', 'tertiary'].includes(way.highway) || way.railway || r() < .35);
 
@@ -162,7 +169,7 @@ export function houseData(world, q, scene) {
         hole(c - w, c + w, .05, 3.05, .45, socket, X0, X1, 0, gf); rect(wood, c - w, c + w, .05, 2.45, dc, -.42); rect(glass, c - w, c + w, 2.45, 3.05, base, -.42, uvGlass()); slat(c - w, c + w, 2.42, 2.52, -.36, -.42, dc);
         for (const s of [-1, 1]) { const m = c + s * w / 2, e = w / 2 - .1; for (const [y1, y2] of [[.2, .95], [1.12, 2.3]]) { slat(m - e, m + e, y1, y2, -.39, -.42, dc.clone().multiplyScalar(.85)); slat(m - e + .07, m + e - .07, y1 + .07, y2 - .07, -.375, -.39, dc); } } slat(c - .03, c + .03, .05, 2.45, -.36, -.42, dc); slat(c + .06, c + .09, 1.0, 1.2, -.32, -.4, C('#8d7a4c'));
         slat(c + w + .12, c + w + .36, 1.3, 1.75, .02, 0, C('#8f8f8b')); for (let i = 0; i < 6; i++) slat(c + w + .15, c + w + .33, 1.35 + i * .06, 1.385 + i * .06, .026, .02, C('#d8d6cc')); if (r() < .75) stick(DECAL.tag, c + (r() - .5) * .5, .7 + r() * .5, .9, -.37); if (r() < .5) stick(DECAL.stick, c - w - .2, 1.2, .3); };
-      const shopBay = (X0, X1, k, seat) => { const K = KIND[k], fc = C(pick(K.frame)), low = fc.clone().multiplyScalar(.8), clad = r() < .3 ? C(pick(['#3b3d3c', '#5b5349', '#6a6f6c', '#7b2f28', '#2f3b38', '#8c8576'])) : socket, a = X0 + .34, c = X1 - .34, w = c - a, h = Math.min(gf - .95, 3.25), id = 2000 + k * 1000 + (r() * 990 | 0), zg = -.3, zf = -.21, empty = k === 16;
+      const shopBay = (X0, X1, k, seat, name) => { const K = KIND[k], fc = C(pick(K.frame)), low = fc.clone().multiplyScalar(.8), clad = r() < .3 ? C(pick(['#3b3d3c', '#5b5349', '#6a6f6c', '#7b2f28', '#2f3b38', '#8c8576'])) : socket, a = X0 + .34, c = X1 - .34, w = c - a, h = Math.min(gf - .95, 3.25), id = 2000 + k * 1000 + (r() * 990 | 0), zg = -.3, zf = -.21, empty = k === 16;
         stats.shops++; hole(a, c, .05, h, .34, clad, X0, X1, 0, gf); rect(wall, a - .03, c + .03, -.02, .05, C('#77736b'), .02); wall.quad(pt(a, .05, .02), pt(c, .05, .02), pt(c, .05, -.34), pt(a, .05, -.34), C('#77736b'));
         if (empty) { rect(wood, a, c, .05, h, C('#74797a'), -.2); for (let y = .1; y < h - .1; y += .115) slat(a, c, y, y + .045, -.185, -.2, C('#82888a')); const e = Math.min(w - .1, 3.9); stick(DECAL.piece, (a + c) / 2, .35, e, -.178); if (r() < .6) for (let i = 0; i < 3; i++) stick(DECAL.poster, a + .4 + i * .5, 1.55, .42, -.176); return; }
         const dw = 1.0, dl = r() < .4 ? a + .02 : r() < .7 ? c - dw - .02 : (a + c) / 2 - dw / 2, dr = dl + dw, sill = K.id === 'supermarkt' || K.id === 'mode' ? .18 : .32 + r() * .3, tran = h - .58, hasTran = r() < .7;
@@ -171,17 +178,16 @@ export function houseData(world, q, scene) {
         slat(a, c, h - .07, h, zf, zg, fc); if (hasTran) slat(a, c, tran, tran + .06, zf, zg, fc);
         for (const x of [dl, dr - .09]) slat(x, x + .09, .05, hasTran ? tran : h, zf - .02, zg, fc); slat(dl, dr, .05, .28, zf - .02, zg, low); const hx = r() < .5 ? dl + .13 : dr - .16; slat(hx, hx + .03, .85, 1.45, zf + .05, zf + .02, C('#b9bcbc'));
         // name above, words and paper on the panes
-        const own = SIGNS.filter(q => q.k === k), S = own[r() * own.length | 0]; if (S) { const sw = Math.min(w, S.letters ? 4.4 : 5), sh = Math.min(sw / 8, gf - h - .3), m = (a + c) / 2, y = h + (gf - .22 - h - sh) / 2 + .02; if (!S.letters) slat(m - sw / 2 - .03, m + sw / 2 + .03, y - .03, y + sh + .03, .13, 0, C('#3a3c3d')); rect(sign, m - sw / 2, m + sw / 2, y, y + sh, C('#fff'), S.letters ? .035 : .134, signUV(S.i)); if (r() < .3) for (const e of [-.3, .3]) slat(m + e * sw, m + e * sw + .05, y + sh + .05, y + sh + .1, .5, 0, C('#1d1e1f')); }
+        const text = signText(name || K.word), [cw, ch] = cells, no = names.length, cols = SHEET[0] / cw | 0; if (text && (no / cols | 0) * ch + ch <= SHEET[1]) { names.push(text); const L = signLook(K, text, clad.r + clad.g + clad.b < .6), sw = Math.min(w + .3, 5), sh = Math.min(sw / 8, gf - h - .26), m = (a + c) / 2, y = h + (gf - .22 - h - sh) / 2 + .02, u = (world.sheet[0] + no % cols * cw) / 8192, v = (world.sheet[1] + (no / cols | 0) * ch) / 4096; if (L.board) slat(m - sw / 2 - .05, m + sw / 2 + .05, y - .04, y + sh + .04, .13, 0, C(L.bg)); rect(sign, m - sw / 2, m + sw / 2, y, y + sh, C(L.fg), L.board ? .136 : .03, [[u, v + ch / 4096], [u + cw / 8192, v + ch / 4096], [u + cw / 8192, v], [u, v]]); if (r() < .3) for (const e of [-.3, .3]) slat(m + e * sw, m + e * sw + .05, y + sh + .05, y + sh + .1, .5, 0, C('#1d1e1f')); }
         const pane = dl - a > c - dr ? [a, dl] : [dr, c], pm = (pane[0] + pane[1]) / 2, pw = pane[1] - pane[0], words = DECAL.word.filter(q => q.k === k); if (pw > 1) { stick(words, pm, 1.55 + r() * .4, Math.min(pw - .25, 1.9), zg + .012); if (r() < .35) stick(DECAL.poster, pane[0] + .35, sill + .15, .4, zg + .012); } if (r() < .55) stick(DECAL.stick, (dl + dr) / 2, .95 + r() * .3, .32, zg + .012); if (r() < .3) scrawl(X0, X0 + 1.2, 1);
         if (r() < .42) { const l = DECAL.flag.find(q => q.k === k); if (l) { const x = X0 + .16, y = h - .12; for (const e of [0, .05]) { const A = pt(x + e, y, .2), B = pt(x + e, y, .78), D = pt(x + e, y + .58, .78), E = pt(x + e, y + .58, .2); decal.quad(...(e ? [B, A, E, D] : [A, B, D, E]), C('#fff'), l.uv); } slat(x + .012, x + .038, y + .6, y + .63, .8, 0, C('#1d1e1f')); } }
         if (r() < K.awn) { const aw = pick(AWN), y = h + .02, z = 1.15 + r() * .4, d = .5 + r() * .15, st = r() < .3 ? 9 : 1; for (let i = 0; i < st; i++) { const x1 = a + w * i / st, x2 = a + w * (i + 1) / st, cl = i % 2 ? C('#c9c2b0') : aw; trim.quad(pt(x1, y - d, z), pt(x2, y - d, z), pt(x2, y, .14), pt(x1, y, .14), cl); trim.quad(pt(x1, y, .13), pt(x2, y, .13), pt(x2, y - d - .01, z), pt(x1, y - d - .01, z), cl.clone().multiplyScalar(.45)); rect(trim, x1, x2, y - d - .2, y - d, cl, z); } }
         // things put out on the pavement
         const om = (dl + dr) / 2, sd = om > (a + c) / 2 ? -1 : 1; if (!empty) { const o = pt((a + c) / 2, 0, 0), e = pt((a + c) / 2, 0, 1), L = ({ bar: [1, .5, .26], cafe: [1, .66, .36], restaurant: [1, .62, .34], imbiss: [1, .82, .6] })[K.id] ?? [1, .84, .64]; glowing.push([o.x, -o.z, e.x - o.x, o.z - e.z, w, ...L]); } if (/spaeti|supermarkt/.test(K.id)) prop('kisten', pm, .45); if (K.id === 'blumen') { prop('eimerblumen', pm, .5); prop('eimerblumen', pm + .9, .55); } if (K.id === 'mode' && r() < .7) prop('stange', pm, .75); if (K.id === 'rad') for (let i = 0; i < 3; i++) prop('rad', pm - .7 + i * .7, 1); if (K.id === 'cafe' && pw > 1.6) prop('bank', pm, .42);
         if (/cafe|restaurant|imbiss|baecker|bar/.test(K.id)) { if (r() < .7) { const u = om + sd * .95, z = 1.9 + r() * .5, l = DECAL.board[r() * DECAL.board.length | 0]; if (l && !q.built(pt(u, 0, z).x, -pt(u, 0, z).z)) for (const e of [1, -1]) decal.quad(pt(u - .3 * e, .02, z + e * .22), pt(u + .3 * e, .02, z + e * .22), pt(u + .3 * e, .84, z + e * .02), pt(u - .3 * e, .84, z + e * .02), C('#fff'), l.uv); } if (seat || r() < .2) for (let x = a + .75; x < c - .5; x += 1.62) if (Math.abs(x - om) > .95) prop('tisch', x, 1.25); } };
-      const claim = (X0, X1) => { const o = pt((X0 + X1) / 2, 0); let best = null, cost = 1e9; for (const s of shops) { if (s.used) continue; const vx = s.x - o.x, vz = -s.y - o.z, al = Math.abs(vx * U.x + vz * U.z), dep = -(vx * n.x + vz * n.z); if (al > (X1 - X0) / 2 + 1.3 || dep < -4 || dep > 15) continue; const e = al + Math.abs(dep - 2) * .2; if (e < cost) { cost = e; best = s; } } if (best) best.used = true; return best; };
       if (front && gf >= 3.2 && W > 3) {
-        const gw = W > 8 ? 2.7 : 0, rest = W - gw, nu = Math.max(1, Math.round(rest / 4.9)), uw = rest / nu, gi = gw ? Math.round(nu / 2) : -1; let x = 0;
-        for (let i = 0; i <= nu; i++) { if (i === gi) { gateBay(x, x + gw); x += gw; } if (i === nu) break; const s = claim(x, x + uw); if (s) shopBay(x, x + uw, s.k, s.seat); else if (busy && r() < .16) shopBay(x, x + uw, r() < .5 ? 16 : 14); else { const m = Math.max(1, Math.round(uw / 2.5)); for (let j = 0; j < m; j++) home(x + uw * j / m, x + uw * (j + 1) / m); if (r() < .3) { const u = x + uw / 2, k = 1 + (r() * 3 | 0); for (let j = 0; j < k; j++) stick(DECAL.poster, u + (j - (k - 1) / 2) * .44, 1.1 + r() * .1, .42); } } x += uw; }
+        const gw = W > 8 ? 2.7 : 0, rest = W - gw, nu = Math.max(1, list.length, Math.round(rest / 4.9)), uw = rest / nu, gi = gw ? Math.round(nu / 2) : -1; let x = 0; const at = []; list.forEach(([u, s], k) => { at[Math.max(k ? at.length : 0, Math.min(nu - list.length + k, Math.floor((u / W + .5) * nu)))] = s; });
+        for (let i = 0; i <= nu; i++) { if (i === gi) { gateBay(x, x + gw); x += gw; } if (i === nu) break; const s = at[i]; if (s) shopBay(x, x + uw, s.k, s.seat, s.name); else if (busy && r() < .05) shopBay(x, x + uw, 16); else { const m = Math.max(1, Math.round(uw / 2.5)); for (let j = 0; j < m; j++) home(x + uw * j / m, x + uw * (j + 1) / m); if (r() < .3) { const u = x + uw / 2, k = 1 + (r() * 3 | 0); for (let j = 0; j < k; j++) stick(DECAL.poster, u + (j - (k - 1) / 2) * .44, 1.1 + r() * .1, .42); } } x += uw; }
       } else { for (let i = 0; i < nb; i++) home(i * bw, i * bw + bw); if (!front && r() < .3) scrawl(0, W, 2); }
 
       // mouldings
@@ -202,11 +208,11 @@ export function houseData(world, q, scene) {
       const m = Math.min(4, Math.ceil(area / 110)); for (let i = 0; i < m; i++) { const p = inside(); if (p) on.schlot.push({ m: new THREE.Matrix4().compose(p, Q.setFromAxisAngle(up, Math.round(r() * 2) * .8), one) }); } if (r() < .5) { const p = inside(); if (p) on.antenne.push({ m: new THREE.Matrix4().compose(p, Q.setFromAxisAngle(up, .6 + r() * .4), one) }); }
       if (n.y < .97) for (let i = 0; i < Math.min(6, area / 45); i++) { const p = inside(); if (!p) continue; const x = new THREE.Vector3().crossVectors(up, n).normalize(), y = new THREE.Vector3().crossVectors(n, x); on.luke.push({ m: new THREE.Matrix4().makeBasis(x, y, n).setPosition(p) }); } }
     for (const [x] of inst.rail) { const q = r(); if (q < .42) on.kasten.push({ m: x.clone().multiply(new THREE.Matrix4().makeTranslation(0, 1, 1.03)), c: new THREE.Color().setHSL([.98, .03, .12, .88, .3][r() * 5 | 0], .55, .32 + r() * .2) }); else if (q < .48) on.schirm.push({ m: x.clone().multiply(new THREE.Matrix4().makeTranslation((r() - .5) * .9, 0, .55)), c: C(pick2(r, ['#b9ab90', '#7a2f28', '#3f5f4c', '#c9a24a', '#d9d4c6'])) }); }
-  return { soups: { wall, trim, roof, glass, wood, sign, decal, yard }, photos, inst: { ...inst, ...on }, stats, props, glow: glowing, solid };
+  return { names, sheet: names.length ? drawNames(names, cells) : null, soups: { wall, trim, roof, glass, wood, sign, decal, yard }, photos, inst: { ...inst, ...on }, stats, props, glow: glowing, solid };
 }
 
-export function houseMats() {
-  const signTex = signAtlas(), decalTex = decalAtlas();
+export function houseMats(sheet) {
+  const decalTex = decalAtlas();
   // ---- materials ----
   const vc = attribute('color', 'vec3'), wp = positionWorld, noise = (s, o = 4) => mx_fractal_noise_float(wp.mul(s), o);
   const wallMat = new THREE.MeshStandardNodeMaterial({ roughness: .93, side: THREE.DoubleSide });
@@ -243,7 +249,7 @@ export function houseMats() {
   glassMat.colorNode = mix(vec3(.012), cloth.mul(mix(float(.95), curtain.mul(.4).add(.6), step(.01, curtain))), cover);
   glassMat.emissiveNode = mix(mix(surf.mul(light), show.rgb.mul(light.mul(.55).add(.3)), shown).mul(mix(vec3(.8, .9, 1), vec3(1, .78, .5), lampOn)), cloth.mul(vec3(1, .62, .3)).mul(night).mul(lampOn).mul(shop.oneMinus()).mul(.55), cover).mul(mix(float(.26), float(.3), shop)).mul(night.mul(mix(h3.mul(1.8).add(.4), float(2.9), shop)).add(1)).mul(mix(vec3(1), vec3(1.08, .92, .7), night));
   const woodMat = new THREE.MeshStandardNodeMaterial({ roughness: .5, side: THREE.DoubleSide }); woodMat.colorNode = mix(vec3(vc.dot(vec3(.3, .55, .15))), vc, .72).mul(.8).mul(float(.93).add(noise(5).mul(.16)));
-  const signMat = new THREE.MeshStandardNodeMaterial({ roughness: .5, map: signTex, alphaTest: .4 }), _ = signMat.emissiveNode = texture(signTex, uv()).rgb.mul(night).mul(.9), decalMat = new THREE.MeshStandardNodeMaterial({ roughness: .75, map: decalTex, alphaTest: .4 });
+  const signMat = new THREE.MeshStandardNodeMaterial({ roughness: .5, alphaTest: .42 }), su = uv(), step4 = fwidth(su).mul(.25), tap = (x, y) => texture(sheet, su.add(step4.mul(vec2(x, y)))).r; signMat.opacityNode = tap(-1, -1).add(tap(1, -1)).add(tap(-1, 1)).add(tap(1, 1)).mul(.25); signMat.colorNode = vc; signMat.emissiveNode = vc.add(.12).mul(night).mul(.9); const decalMat = new THREE.MeshStandardNodeMaterial({ roughness: .75, map: decalTex, alphaTest: .4 });
   const yardMat = new THREE.MeshBasicNodeMaterial(), yv = uv(), leafy = mx_fractal_noise_float(vec3(yv.x.mul(9), yv.y.mul(11), 3), 3); yardMat.colorNode = mix(mix(vec3(.62, .55, .42), vec3(.05, .07, .09), step(.55, yv.y).mul(step(yv.y, .85)).mul(step(.25, fract(yv.x.mul(3)))).mul(step(fract(yv.x.mul(3)), .7))), mix(vec3(.07, .12, .03), vec3(.3, .32, .08), leafy.add(.5).clamp(0, 1)), smoothstep(.42, .3, yv.y.add(leafy.mul(.25)))).mul(.8).mul(night.mul(-.96).add(1));
 
   const partMat = new THREE.MeshStandardNodeMaterial({ roughness: .72 }), iron = new THREE.MeshStandardNodeMaterial({ roughness: .45, metalness: .3 });
