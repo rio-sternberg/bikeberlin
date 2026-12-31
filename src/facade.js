@@ -32,6 +32,9 @@ const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y,
 const wedge = (w, h, d, y) => { const s = new THREE.Shape([[-w / 2, 0], [w / 2, 0], [0, h]].map(p => new THREE.Vector2(...p))); return new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }).translate(0, y, 0); };
 const join = l => mergeGeometries(l.map(g => { const q = g.index ? g.toNonIndexed() : g; for (const k in q.attributes) if (!['position', 'normal', 'uv'].includes(k)) q.deleteAttribute(k); return q; }));
 
+// only what looks out into the street, for windows far away
+const facing = g => { const o = new THREE.BufferGeometry(), n = g.attributes.normal, keep = []; for (let i = 0; i < n.count; i++) if (n.getZ(i - i % 3) > .5) keep.push(i); for (const k in g.attributes) { const a = g.attributes[k], z = a.itemSize, d = new Float32Array(keep.length * z); keep.forEach((v, i) => { for (let c = 0; c < z; c++) d[i * z + c] = a.array[v * z + c]; }); o.setAttribute(k, new THREE.BufferAttribute(d, z)); } return o; };
+
 export const WIN = { w: 1.14, h: 2.06, d: .24 };
 function parts() {
   const { w, h, d } = WIN, z = -d + .05, f = .07;
@@ -44,7 +47,7 @@ function parts() {
   for (let i = 0; i <= 17; i++) rail.push(box(.018, .92, .018, -.97 + i * 1.94 / 17, .56, .98));
   for (const s of [-1, 1]) for (let i = 1; i < 9; i++) rail.push(box(.018, .92, .018, s * .97, .56, i * .108));
   return {
-    frame: join(frame), sill: join(sill), surround: join(surround),
+    frame: join(frame), frameFar: facing(join(frame)), sill: join(sill), surround: join(surround),
     flat: join([box(w + .62, .09, .26, 0, h + .3, .1), box(w + .5, .1, .16, 0, h + .22, .06), box(.13, .3, .18, -w / 2 - .12, h + .08, .06), box(.13, .3, .18, w / 2 + .12, h + .08, .06)]),
     gable: join([box(w + .62, .08, .26, 0, h + .28, .1), wedge(w + .66, .4, .2, h + .32), wedge(w + .3, .24, .25, h + .35)]),
     slab: join([box(2.06, .17, 1.05, 0, -.08, .5), box(.16, .42, .6, -.72, -.36, .28), box(.16, .42, .6, .72, -.36, .28)]),

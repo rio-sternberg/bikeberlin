@@ -133,4 +133,4 @@ export function parkData(world, ground, F, lines) {
   return { items: out, signs, solid };
 }
 
-export function carKits() { const detail = isStill(kitMaterial()); return { detail, plates: [new THREE.PlaneGeometry(.52, .11), plates()], types: Object.fromEntries(Object.entries(TYPES).map(([t, T]) => { const g = build(T); return [t, { ...g, paintMat: isStill(paintMaterial(T)), glassMat: isStill(glassMaterial(T)), rough: build(T, .36).detail }]; })) }; }
+export function carKits() { const detail = isStill(kitMaterial()); return { detail, plates: [new THREE.PlaneGeometry(.52, .11), plates()], types: Object.fromEntries(Object.entries(TYPES).map(([t, T]) => { const g = build(T); return [t, { ...g, paintMat: isStill(paintMaterial(T)), glassMat: isStill(glassMaterial(T)), rough: build(T, .36).detail, plain: build(T, .36) }]; })) }; }

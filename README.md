@@ -16,12 +16,12 @@ Works best in Chrome on a computer with a decent graphics card. The first start 
 
 ## What is real and what is made up
 
-- **From open data:** building shapes and heights, streets, tram tracks, bike lanes, the position, species and size of the trees, and what kind of shop stands where
-- **Invented:** façade details, shop names, cars, who walks where
+- **From open data:** building shapes and heights, streets, tram tracks, bike lanes, the position, species and size of the trees, and which shops stand where, with their real names
+- **Invented:** façade details, what the shop fronts look like, cars, who walks where. Shop data can be out of date
 
 ## Plan
 
-- Better cars, shop fronts and landmarks
+- Better cars and landmarks
 - Recorded sounds of Berlin
 - Smoother on slower computers
 
@@ -46,6 +46,8 @@ npm run dev
 
 The city squares are already in `public/city`. `npm run data` downloads the open data again (about 700 MB) and rebuilds them.
 
-**Controls:** W pedal, A/D steer, S brake (hold at a standstill to go backwards), Shift faster, T turbo cheat, K map (click to travel), E ring the bell, C change view, N afternoon/evening/night, M sound on/off, H hide help, drag to look around.
+**Controls:** W ride, A/D steer, S brake (hold at a standstill to roll back), Shift faster, T e-boost up to 60 km/h, E bell, C camera (five views, mouse wheel for distance), M map (zoom, drag, click to ride from there), N afternoon/evening/night, V sound on/off, H hide help, Esc pause, drag to look around.
+
+The flight over the city that plays while the game loads is filmed in the game itself: `node scripts/build_intro.mjs`.
 
 Needs a browser with WebGPU. Sources and licences are in [CREDITS.md](CREDITS.md).
