@@ -6,9 +6,14 @@
 
 Ride a bike through Berlin, right in your browser.
 
-**Status:** just getting started. You can ride around the first corner, U Eberswalder Straße in Prenzlauer Berg. There are no people or moving cars yet, and no sound. The banner is a drawing; this is the game:
+**Status:** early, but rideable. The first corner is U Eberswalder Straße in Prenzlauer Berg, with traffic, trams, the elevated U2, people on the pavements, sound, and day, evening and night. The banner is a drawing; this is the game:
 
 ![Riding along Schönhauser Allee under the elevated U2](assets/ride.jpg)
+
+## What is real and what is made up
+
+- **From open data:** building shapes and heights, streets, tram tracks, bike lanes, the position, species and size of the trees, and what kind of shop stands where
+- **Invented:** façade details, shop names, people, cars, and the blocks on the horizon
 
 ## Plan
 
@@ -34,6 +39,6 @@ npm install
 npm run dev
 ```
 
-**Controls:** W pedal, A/D steer, S brake, Shift faster, C change view, drag to look around.
+**Controls:** W pedal, A/D steer, S brake, Shift faster, E ring the bell, C change view, N afternoon/evening/night, M sound on/off, H hide help, drag to look around.
 
 Needs a browser with WebGPU. Sources and licences are in [CREDITS.md](CREDITS.md).

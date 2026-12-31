@@ -11,7 +11,7 @@ import { buildViaduct } from './viaduct.js';
 import { buildTrees } from './trees.js';
 import { buildCars } from './cars.js';
 import { buildFurniture } from './furniture.js';
-import { trackCamera, updatePools } from './kit.js';
+import { isStill, trackCamera, updatePools } from './kit.js';
 import { buildPeople } from './people.js';
 import { buildTraffic } from './traffic.js';
 import { buildBerlin } from './berlin.js';
@@ -28,6 +28,11 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.append(renderer.domElement);
 await renderer.init();
+{ // three.js uploads values again for every shadow and picture pass; skip whatever has not changed since the last upload
+  const gpu = renderer.backend, send = gpu.updateBinding.bind(gpu), sent = new WeakMap();
+  gpu.updateBinding = b => { const now = b.buffer, to = gpu.get(b).buffer; if (!(now instanceof Float32Array) || now.length > 512) return send(b);
+    const was = sent.get(b); if (was && was.to === to && was.v.length === now.length) { let i = 0; while (i < now.length && now[i] === was.v[i]) i++; if (i === now.length) return; was.v.set(now); } else sent.set(b, { to, v: now.slice() }); send(b); };
+}
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, 1, .1, 4000);
@@ -119,7 +124,7 @@ addEventListener('keydown', e => { if (e.code !== 'KeyN' || e.repeat || e.metaKe
 window.__bb = { berlin, birds, setTime, night, houses: houses.stats, viaduct, ride, people, traffic, sound, trees, cars, furniture, view, renderer, scene, camera, sun, VIEWS };
 // Contact shadows, temporal smoothing, a little glow and film contrast
 const pipeline = new THREE.RenderPipeline(renderer), main = pass(scene, camera);
-setScale = () => { const v = renderer.getDrawingBufferSize(new THREE.Vector2()); const k = Math.min(1, Math.max(.45, Math.sqrt(620000 / (v.x * v.y)))); main.setResolutionScale(k); small?.setResolutionScale(k); }; setScale();
+let pixels = 620000; setScale = () => { const v = renderer.getDrawingBufferSize(new THREE.Vector2()); const k = Math.min(1, Math.max(.45, Math.sqrt(pixels / (v.x * v.y)))); main.setResolutionScale(k); small?.setResolutionScale(k); }; setScale();
 main.setMRT(mrt({ output, normal: normalView, motion: velocity }) /* under its usual name three.js would copy every instance list each time it changes */);
 const col = main.getTextureNode('output'), depth = main.getTextureNode('depth');
 const occ = ao(depth, main.getTextureNode('normal'), camera); occ.resolutionScale = .5; occ.radius.value = 1.1; occ.thickness.value = 1.2; occ.scale.value = 1.25;
@@ -131,14 +136,21 @@ const vig = float(1).sub(screenUV.sub(.5).length().pow(2.4).mul(.55));
 const film = renderOutput(vec4(smooth.rgb.min(vec3(9)).add(glow.rgb).mul(vig), 1)), curve = c => c.mul(c).mul(float(3).sub(c.mul(2)));
 pipeline.outputColorTransform = false;
 pipeline.outputNode = vec4(saturation(mix(film.rgb, curve(film.rgb.clamp(0, 1)), .55), 1.14), 1);
+// Whatever stands still and never moves shares one camera motion instead of its own matrices.
+{ const own = new Set(); for (const g of [ride?.root, ...traffic.trams.flatMap(t => t.secs), viaduct.train].flat()) g?.traverse?.(o => own.add(o)); scene.traverse(o => { if (o.isMesh && !own.has(o) && !o.material.mrtNode && o.material.isNodeMaterial) isStill(o.material); if (o.isMesh && !own.has(o)) { o.matrixAutoUpdate = false; o.updateMatrix(); } }); }
 // Draw everything once behind the curtain, so no shader has to be built in the middle of the ride.
 { const was = []; scene.traverse(o => { if (!o.isMesh && !o.isInstancedMesh) return; was.push([o, o.visible, o.frustumCulled, o.count, o.geometry.instanceCount]); o.visible = true; o.frustumCulled = false; if (o.isInstancedMesh && o.count < 2) o.count = Math.min(2, o.instanceMatrix.count); if (o.geometry.isInstancedBufferGeometry && !o.geometry.instanceCount) o.geometry.instanceCount = 1; });
   trackCamera(camera); const t0 = performance.now(), make = renderer.compileAsync.bind(renderer); renderer.compileAsync = (a, b, c) => make(a, b, c, e => { bar(.35 + .65 * e.loaded / e.total); }); await main.compileAsync(renderer); renderer.compileAsync = make; const t1 = performance.now(); pipeline.render(); window.__bb.start = [t0 | 0, t1 - t0 | 0, performance.now() - t1 | 0]; await renderer.backend.device?.queue.onSubmittedWorkDone?.(); for (const [o, v, f, c, n] of was) { o.visible = v; o.frustumCulled = f; if (o.isInstancedMesh) o.count = c; if (o.geometry.isInstancedBufferGeometry) o.geometry.instanceCount = n; } }
 document.getElementById('msg').remove();
 let then = performance.now();
+// Sharpness follows the machine: fewer pixels when frames take too long, more when there is time to spare.
+const STEPS = [360000, 480000, 620000, 820000, 1100000]; let grade = 2, best = 4, times = [], calm = 0;
+const steady = ms => { if (still || document.hidden || ms > 250) return; times.push(ms); if (times.length < 120) return; const mid = times.sort((a, b) => a - b)[60]; times = []; if (calm-- > 0) return; const to = mid > 19.5 ? grade - 1 : mid < 17.4 && grade < best ? grade + 1 : grade; if (to < 0 || to === grade) return; if (to < grade) best = Math.max(to, 0); grade = to; pixels = STEPS[grade]; setScale(); calm = 1; };
+window.__bb.pipeline = pipeline; window.__bb.timer = () => new THREE.GPUTimer(renderer);
+window.__bb.quality = (g, fix = true) => { grade = g; if (fix) calm = 1e9; pixels = STEPS[g]; setScale(); };
 const prof = window.__bb.prof = {}, clock = (n, f) => { const t = performance.now(); f(); const d = performance.now() - t, p = prof[n] ??= [0, 0, 0]; p[0] += d; p[1]++; p[2] = Math.max(p[2], d); };
 renderer.setAnimationLoop(t => {
-  const dt = Math.min(.05, Math.max(0, t - then) / 1000), now = t / 1000; then = t;
+  const dt = Math.min(.05, Math.max(0, t - then) / 1000), now = t / 1000; steady(t - then); then = t;
   clock('bahn', () => viaduct.update(now + 20)); clock('rad', () => ride?.step(dt)); clock('verkehr', () => traffic.update(dt, now, ride?.state, camera)); clock('leute', () => people.update(dt, now, camera)); clock('tauben', () => birds.update(dt, ride?.state, camera)); clock('ton', () => sound.update(dt, ride?.state, ride?.key, camera));
   town.beams(ride?.state, traffic.all); trackCamera(camera); clock('haeuser', () => houses.lod(camera)); clock('baeume', () => trees.lod(camera)); clock('pools', () => updatePools(camera)); clock('bild', () => pipeline.render());
 });

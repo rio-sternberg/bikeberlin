@@ -1,12 +1,12 @@
 import * as THREE from 'three/webgpu';
-import { attribute, mrt, positionWorld, smoothstep, uniform, varying, vec4 } from 'three/tsl';
+import { attribute, mrt, positionWorld, renderGroup, smoothstep, uniform, varying, vec4 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
 
 // Motion vectors for things that never move: camera motion only. Pools reshuffle their instances, which would confuse the default.
-const nowVP = uniform(new THREE.Matrix4()), lastVP = uniform(new THREE.Matrix4());
+const nowVP = uniform(new THREE.Matrix4()).setGroup(renderGroup), lastVP = uniform(new THREE.Matrix4()).setGroup(renderGroup); // shared by everything, sent once
 const ndc = m => { const p = m.mul(vec4(positionWorld, 1)); return p.xy.div(p.w); };
 const still = mrt({ motion: ndc(nowVP).sub(ndc(lastVP)) });
 // Same for things that walk or drive on their own: step is how far they came since the last frame.

@@ -131,5 +131,5 @@ export function makeRide({ world, ground, scene, camera, F, solids, sunAt, peopl
     else { const a = s.a + s.yaw * 1.2, r = 3.1 + s.v * .09; back.set(s.x - Math.cos(a) * r, s.h + 1.85 + s.tilt * 2, -s.y + Math.sin(a) * r); for (let i = 0; i < 6 && F.wallAt(back.x, -back.z) < .5; i++) back.lerp(p.set(s.x, s.h + 1.6, -s.y), .25); snap ? eye.copy(back) : eye.set(damp(eye.x, back.x, 7, dt), damp(eye.y, back.y, 7, dt), damp(eye.z, back.z, 7, dt)); camera.up.set(0, 1, 0); camera.position.copy(eye); camera.lookAt(aim.set(s.x + cx * 1.6, s.h + 1.2, -s.y - cy * 1.6)); }
     snap = false; sunAt(s.x + cx * 42, s.y + cy * 42); hud(dt);
   };
-  return { state: s, key, step, hit };
+  return { state: s, key, step, hit, root: rider.root };
 }

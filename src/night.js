@@ -53,7 +53,7 @@ export function buildTownLight({ scene, ground, F, lamps, glow, under = [] }) { 
 
 // The night above a big city: never black, warm low down, a few stars.
 export function nightDome() {
-  const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, depthWrite: false }), d = positionLocal.normalize(), up = d.y.max(0), cloud = mx_noise_float(vec3(d.x, d.z, 0).div(up.add(.18)).mul(1.6)).mul(.5).add(mx_noise_float(vec3(d.x, d.z, 4).div(up.add(.18)).mul(4)).mul(.25)).add(.5).clamp(0, 1), cell = floor(d.mul(190)), pick = fract(sin(cell.dot(vec3(12.98, 78.23, 37.7))).mul(43758.5));
+  const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, depthWrite: false }), d = positionLocal.normalize(), up = d.y.max(0), cloud = mx_noise_float(vec3(d.x, d.z, 0).div(up.add(.18)).mul(1.6)).mul(.5).add(mx_noise_float(vec3(d.x, d.z, 4).div(up.add(.18)).mul(4)).mul(.25)).add(.5).clamp(0, 1).mul(smoothstep(.03, .2, up)), cell = floor(d.mul(190)), pick = fract(sin(cell.dot(vec3(12.98, 78.23, 37.7))).mul(43758.5));
   m.colorNode = mix(vec3(.105, .078, .06), vec3(.012, .017, .034), smoothstep(-.02, .5, up)).add(vec3(.035, .028, .026).mul(smoothstep(.45, .85, cloud)).mul(smoothstep(.9, .1, up))).add(step(.9985, pick).mul(smoothstep(.15, .5, up)).mul(smoothstep(.6, .4, cloud)).mul(.35));
   const o = new THREE.Mesh(new THREE.SphereGeometry(2900, 32, 20), m); o.frustumCulled = false; o.visible = false; return o;
 }

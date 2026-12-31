@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, float, mix, mx_noise_float, normalWorld, positionWorld, sin, smoothstep, step, texture, time, uv, vec3, fract } from 'three/tsl';
+import { cameraPosition, floor, instanceColor, vec2, attribute, float, mix, mx_noise_float, normalWorld, positionWorld, sin, smoothstep, step, texture, time, uv, vec3, fract } from 'three/tsl';
 import { Kit, V, isStill, kitMaterial, scatter } from './kit.js';
 import { night, sunWay } from './night.js';
 import { rng } from './random.js';
@@ -15,6 +15,12 @@ export function buildBerlin({ world, ground, scene, F, lines, viaduct, solids })
     const m = new THREE.MeshBasicNodeMaterial({ fog: false }), c = attribute('color', 'vec3'), lit = normalWorld.dot(sunWay).max(0), h = positionWorld.y.sub(ground(0, 0)), ball = smoothstep(203, 206, h).mul(smoothstep(228, 224, h)), band = step(210, h).mul(step(h, 213.5)).add(step(216, h).mul(step(h, 218.5)));
     const day = mix(c.mul(lit.mul(1.5).add(.42)), vec3(.62, .72, .84), float(.42)).add(ball.mul(lit.pow(14)).mul(3)), dark = mix(vec3(.035, .036, .05).add(c.mul(.035)), vec3(.9, .72, .45), band.mul(.75)).add(vec3(4, .12, .06).mul(step(.62, fract(time.mul(.55)))).mul(step(364, h).add(step(250, h).mul(step(h, 252.5)))));
     m.colorNode = mix(day, dark, night); const o = new THREE.Mesh(k.done(), m); o.position.set(-190, ground(0, 0) - 4, 2280); o.frustumCulled = false; scene.add(o); }
+
+  { // the rest of the city: plain blocks fading into the haze, so streets never end in empty sky
+    const list = [], far = (x, y) => Math.hypot(x, y); for (let y = -2100; y < 1500; y += 62) for (let x = -1500; x < 1500; x += 62) { const X = x + (r() - .5) * 22, Y = y + (r() - .5) * 22, d = far(X, Y); if (Math.abs(X) < 392 && Math.abs(Y) < 392 || d > 2150 || r() < d / 4200 || (Math.abs(X * .82 - Y * .57 + 20) < 16 && Y < 0)) continue; list.push([X, Y, 26 + r() * 26, 17 + r() * 7 + (r() < .02 ? 22 : 0), 26 + r() * 26, r()]); }
+    const g = new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0), m = new THREE.MeshBasicNodeMaterial({ fog: false }), o = new THREE.InstancedMesh(g, isStill(m), list.length), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), c = new THREE.Color(), base = ground(0, 0); list.forEach(([x, y, w, h, d, k], i) => { o.setMatrixAt(i, M.compose(V(x, base - 4, -y), Q.setFromAxisAngle(V(0, 1, 0), .6), V(w, h + 4, d))); o.setColorAt(i, c.set(['#d9cba8', '#cfc8ba', '#c9a186', '#bfc4bd', '#e2dccb'][k * 5 | 0])); });
+    const p = positionWorld, n = normalWorld, dist = p.sub(cameraPosition).length(), haze = float(1).sub(dist.mul(-.0016).exp()), roof = step(.5, n.y), u = p.x.mul(n.z.abs()).add(p.z.mul(n.x.abs())), cell = vec2(floor(u.div(2.9)), floor(p.y.div(3.4))), f = vec2(fract(u.div(2.9)), fract(p.y.div(3.4))), win = step(.3, f.x).mul(step(f.x, .7)).mul(step(.25, f.y)).mul(step(f.y, .78)).mul(roof.oneMinus()), rnd = fract(sin(cell.dot(vec2(12.98, 78.23))).mul(43758.5)), lit = n.dot(sunWay).max(0);
+    const body = mix(instanceColor, vec3(.36, .17, .12), roof), day = mix(body.mul(lit.mul(1.7).add(.4)).mul(win.mul(-.6).add(1)), vec3(.66, .75, .86), haze), dark = mix(body.mul(.02).add(vec3(1, .68, .36).mul(win).mul(step(.7, rnd)).mul(.8)), vec3(.085, .065, .055), haze.mul(.9)); m.colorNode = mix(day, dark, night); o.frustumCulled = false; scene.add(o); }
 
   { // overhead wires of the tram, hung between the houses or from poles
     const wire = new Kit(.5), pole = [], near = (x, y) => viaduct.solid.some(([a, b]) => Math.hypot(a - x, b - y) < 7), C = '#17191b', done = [], line = (a, b, q = .011) => wire.box(q * 2, q * 2, a.distanceTo(b), 0, 0, 0, C) && wire.l.push(wire.l.pop().applyMatrix4(new THREE.Matrix4().lookAt(b, a, V(0, 1, 0)).setPosition(a.clone().add(b).multiplyScalar(.5))));
