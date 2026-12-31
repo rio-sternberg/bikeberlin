@@ -86,6 +86,8 @@ export function buildStreets(world, ground, scene, F) {
   const T = (n, p) => texture(tex(n), p), hash2 = p => fract(sin(p.x.mul(127.1).add(p.y.mul(311.7))).mul(43758.5453));
 
   const grid = (lift) => { const g = new THREE.PlaneGeometry(S - 2, S - 2, 232, 232).rotateX(-Math.PI / 2), p = g.attributes.position, u = g.attributes.uv; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = -p.getZ(i); p.setY(i, ground(x, y) + lift); u.setXY(i, x, y); } g.computeVertexNormals(); return g; };
+  // keep only the squares a surface can show in, so the card never shades road under pavement
+  const only = (g, want) => { const u = g.attributes.uv, ix = g.index.array, keep = [], near = new Float32Array(u.count); for (let i = 0; i < u.count; i++) near[i] = F.roadAt(u.getX(i), u.getY(i)); for (let i = 0; i < ix.length; i += 6) { const q = [0, 1, 2, 3, 4, 5].map(k => near[ix[i + k]]); if (want(Math.min(...q), Math.max(...q))) keep.push(...ix.slice(i, i + 6)); } g.setIndex(keep); return g; };
 
   // carriageway: worn asphalt with cracks, patches, oil and leaves; sett where the map says so
   const road = new THREE.MeshStandardNodeMaterial();
@@ -113,7 +115,7 @@ export function buildStreets(world, ground, scene, F) {
   road.colorNode = mix(rc, leafC, gut);
   road.roughnessNode = mix(float(.88), float(.42), max(tar, seam)).sub(smoothstep(.4, .7, n2.add(n1.mul(.5))).mul(.22));
   road.normalNode = normalMap(mix(mix(T('asphalt_n', xy.div(2.6)), texture(wear.normal, uA), max(max(wA.r, wA.g.mul(old)), wA.b.mul(.6)).mul(fresh)), T('sett_n', st.div(2.3)), isSett), vec2(1.1));
-  const rm = new THREE.Mesh(grid(0), road); rm.receiveShadow = true; scene.add(rm);
+  const rm = new THREE.Mesh(only(grid(0), lo => lo < 2.2), road); rm.receiveShadow = true; scene.add(rm);
 
   // Berlin pavement: granite slabs in the middle, small mosaic either side, red strip for the bike path
   const pave = new THREE.MeshStandardNodeMaterial();
@@ -128,10 +130,10 @@ export function buildStreets(world, ground, scene, F) {
   const yard = smoothstep(16, 18, f.x); pc = mix(pc, T('soil_c', xy.div(2)).rgb.mul(.6), yard.mul(.6));
   const pl = lie(smoothstep(1.2, .1, f.x).mul(.3).add(smoothstep(.9, .1, f.z).mul(.32)).mul(drift.add(.8)).add(drift.mul(.16).add(.03)).clamp(0, .85), .4);
   const gum = smoothstep(.5, .35, fract(xy.mul(1.7).add(n2)).sub(.5).length().mul(34)).mul(step(.72, hash2(floor(xy.mul(1.7).add(n2)))));
-  pave.colorNode = Fn(() => { Discard(f.x.lessThan(.02)); return mix(pc.mul(gum.mul(.45).oneMinus()), texture(leaves.color, xy.div(LEAF_TILE).add(.4)).rgb.mul(.72), pl); })();
+  const paved = mix(pc.mul(gum.mul(.45).oneMinus()), texture(leaves.color, xy.div(LEAF_TILE).add(.4)).rgb.mul(.72), pl); pave.colorNode = Fn(() => { Discard(f.x.lessThan(.02)); return paved; })();
   pave.roughnessNode = float(.84);
   pave.normalNode = normalMap(mix(T('mosaic_n', xy.div(1.5)), T('granite_n', xy.div(1.4)), max(midBand, bk)), vec2(1));
-  const pm = new THREE.Mesh(grid(KERB), pave); pm.receiveShadow = true; scene.add(pm);
+  const pm = new THREE.Mesh(only(grid(KERB), (lo, hi) => lo <= 2.2 && hi > -2.2), pave), inner = pave.clone(); inner.colorNode = paved; inner.roughnessNode = pave.roughnessNode; inner.normalNode = pave.normalNode; const im = new THREE.Mesh(only(grid(KERB), lo => lo > 2.2), inner); for (const o of [pm, im]) { o.receiveShadow = true; scene.add(o); }
 
   // kerb stones
   const kerb = new Ribbon(), top = (x, y) => ground(x, y) + KERB + .012, low = (x, y) => ground(x, y) - .05, lines = contour(F).map(l => resample(l, .5));

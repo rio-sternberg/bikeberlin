@@ -98,7 +98,7 @@ export function buildCars(world, ground, scene, F, lines) {
       if (ok && r() > .14) { spots.push([x + (r() - .5) * .12, y + (r() - .5) * .12, Math.atan2(dy, dx) + (r() - .5) * .03, r() < .12 ? 1 : -1]); s += 5.45 + r() * .7; } else s += ok ? 5.4 : 1.5;
     }
   }
-  const glass = isStill(new THREE.MeshStandardNodeMaterial({ color: '#1b2226', roughness: .04, metalness: .55, side: THREE.DoubleSide })), detail = isStill(kitMaterial()), by = {}, signs = [], solid = [];
+  const glass = isStill(new THREE.MeshStandardNodeMaterial({ color: '#474a48', roughness: .03, metalness: 1, side: THREE.DoubleSide })), detail = isStill(kitMaterial()), by = {}, signs = [], solid = [];
   for (const s of spots) { const q = r(), t = q < .32 ? 'kompakt' : q < .55 ? 'kombi' : q < .68 ? 'limo' : q < .89 ? 'suv' : 'bus'; (by[t] ??= []).push(s); }
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), one = V(1, 1, 1);
   for (const t in by) {

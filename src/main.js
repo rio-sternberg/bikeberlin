@@ -38,8 +38,12 @@ sky.scale.setScalar(3000);
 sky.turbidity.value = 3; sky.rayleigh.value = 1.1; sky.mieCoefficient.value = .004; sky.mieDirectionalG.value = .8;
 sky.sunPosition.value.copy(sunDir);
 const skyScene = new THREE.Scene(); skyScene.add(sky);
+{ // what glass and car paint mirror: a street with houses all round, bright where the sun falls
+  const c = document.createElement('canvas'); c.width = 2048; c.height = 256; const g = c.getContext('2d'), W = 2048; for (let x = 0, i = 0; x < W; i++) { const w = 90 + (i * 53 % 80), a = (x + w / 2) / W * Math.PI * 2, sunny = Math.max(0, Math.cos(a - Math.atan2(-sunDir.x, -sunDir.z))), v = .34 + .66 * sunny, top = 10 + i * 37 % 46, t = [[232, 214, 176], [214, 208, 196], [222, 178, 146], [200, 206, 204]][i % 4].map(q => q * v | 0); g.fillStyle = `rgb(${t})`; g.fillRect(x, top, w, 256); g.fillStyle = 'rgba(28,32,38,.85)'; for (let y = top + 14; y < 200; y += 30) for (let q = x + 8; q < x + w - 12; q += 20) g.fillRect(q, y, 9, 17); g.fillStyle = 'rgba(30,28,26,.8)'; g.fillRect(x + 4, 214, w - 8, 34); x += w; }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; const houses = new THREE.Mesh(new THREE.CylinderGeometry(20, 20, 13, 48, 1, true), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, transparent: true, color: new THREE.Color(3.1, 3, 2.85) })); houses.position.y = 4.5; const floor = new THREE.Mesh(new THREE.CircleGeometry(20, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .93, .84) })); floor.position.y = -1.9; skyScene.add(houses, floor);
+}
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(skyScene).texture;
-scene.environmentIntensity = .34;
+scene.environmentIntensity = .56;
 scene.add(sky);
 scene.fog = new THREE.FogExp2(0xaec2d6, .0013);
 
@@ -95,7 +99,7 @@ if (still) view(query.get('view'));
 window.__bb = { houses: houses.stats, viaduct, ride, people, traffic, sound, trees, cars, furniture, view, renderer, scene, camera, sun, VIEWS };
 // Contact shadows, temporal smoothing, a little glow and film contrast
 const pipeline = new THREE.RenderPipeline(renderer), main = pass(scene, camera);
-setScale = () => { const v = renderer.getDrawingBufferSize(new THREE.Vector2()); const k = Math.min(1, Math.max(.45, Math.sqrt(690000 / (v.x * v.y)))); main.setResolutionScale(k); small?.setResolutionScale(k); }; setScale();
+setScale = () => { const v = renderer.getDrawingBufferSize(new THREE.Vector2()); const k = Math.min(1, Math.max(.45, Math.sqrt(620000 / (v.x * v.y)))); main.setResolutionScale(k); small?.setResolutionScale(k); }; setScale();
 main.setMRT(mrt({ output, normal: normalView, motion: velocity }) /* under its usual name three.js would copy every instance list each time it changes */);
 const col = main.getTextureNode('output'), depth = main.getTextureNode('depth');
 const occ = ao(depth, main.getTextureNode('normal'), camera); occ.resolutionScale = .5; occ.radius.value = 1.1; occ.thickness.value = 1.2; occ.scale.value = 1.25;
