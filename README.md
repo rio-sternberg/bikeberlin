@@ -8,7 +8,7 @@ Ride a bike through Berlin, right in your browser.
 
 **Status:** early, but rideable. The first corner is U Eberswalder Straße in Prenzlauer Berg, with traffic, trams, the elevated U2, people on the pavements, sound, and day, evening and night. The banner is a drawing; this is the game:
 
-![Riding along Schönhauser Allee under the elevated U2](assets/ride.jpg)
+![Riding along Danziger Straße past a yellow tram, a tram stop with people waiting and parked cars](assets/ride.jpg)
 
 ## What is real and what is made up
 
