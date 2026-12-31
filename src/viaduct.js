@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { railPaint, railShell } from './rail.js';
 import { float, mix, mx_noise_float, positionWorld, normalWorld, smoothstep, texture, vec2, vec3, instanceColor } from 'three/tsl';
 import { tex } from './tex.js';
 import { resample } from './street.js';
@@ -94,14 +95,12 @@ export function buildViaduct(world, ground, scene) {
   for (const sd of [-1, 1]) for (const f of [.2, .5, .8]) { const s = s0 + (s1 - s0) * f, m = at(s), q = sign('Eberswalder Straße', 5, .55); q.position.copy(P(s, sd * (half(m) + .22), .42)); q.lookAt(q.position.clone().add(new THREE.Vector3(m.ty * sd, 0, m.tx * sd))); scene.add(q); }
 
   // the yellow train
-  const train = new THREE.Group(), mat = kitMaterial({ metalness: .3 }), yel = '#e0a000', dark = '#0d1114', grey = '#4b4e50';
+  const train = new THREE.Group(), mat = kitMaterial({ metalness: .3 });
   const CAR = 12.6, cars = 6;
-  for (let i = 0; i < cars; i++) {
-    const k = new Kit(), b = (w, h, l, x, y, z, c) => k.box(w, h, l, x, y, z, c);
-    b(2.3, 2.15, CAR - .3, 0, 1.75, 0, yel); b(2.05, .22, CAR - .4, 0, 2.92, 0, grey); b(1.7, .12, CAR - .8, 0, 3.08, 0, grey); b(1.9, .6, CAR - 2, 0, .45, 0, grey);
-    for (const z of [-4.6, -2.75, -.95, .95, 2.75, 4.6]) { const door = Math.abs(z) === 2.75; for (const x of [-1.152, 1.152]) b(.02, door ? 1.75 : .92, door ? 1.25 : 1.45, x, door ? 1.72 : 2.12, z, dark); if (door) for (const x of [-1.16, 1.16]) { b(.02, 1.85, .06, x, 1.72, z, yel); b(.02, .8, 1.2, x, 1.15, z, yel); } }
-    if (i === 0 || i === cars - 1) { const e = (i ? 1 : -1) * (CAR / 2 - .14); b(2, .95, .04, 0, 2.15, e, dark); for (const x of [-.8, .8]) b(.24, .16, .06, x, 1.05, e, i ? '#ff2a18' : '#fff3d0'); }
-    const g = new THREE.Mesh(k.done(), mat); g.castShadow = g.receiveShadow = true; train.add(g);
+  for (let i = 0; i < cars; i++) { // a cab at the outer end of every pair, as on the real line
+    const spec = { L: CAR - .35, W: 2.3, H: 3.15, floor: .62, win: [1.72, 2.62], doors: [-3.9, 0, 3.9], dw: 1.25, pitch: 1.3, cabF: i === 0 ? .9 : 0, cabB: i === cars - 1 ? .9 : 0, line: 4 }, g = new THREE.Mesh(railShell(spec), railPaint(spec)), k = new Kit(.7);
+    for (const z of [-4.1, 4.1]) { k.box(1.9, .34, 2.9, 0, .4, z, '#161718'); for (const e of [-.95, .95]) for (const x of [-.72, .72]) k.add(new THREE.CylinderGeometry(.38, .38, .1, 18).rotateZ(Math.PI / 2).translate(x, .38, z + e), '#4c4640'); } k.box(1.7, .3, 3.6, 0, .5, 0, '#1c1e1f'); if (i) k.box(1.9, 2.1, .4, 0, 1.75, CAR / 2, '#17191a');
+    const u = new THREE.Mesh(k.done(), mat); u.receiveShadow = true; g.add(u); g.castShadow = g.receiveShadow = true; train.add(g);
   }
   scene.add(train);
   const stop = (s0 + s1) / 2 + cars * CAR / 2, end = len - 4;
@@ -110,5 +109,5 @@ export function buildViaduct(world, ground, scene) {
     train.children.forEach((g, i) => { const s = head - i * CAR - CAR / 2; g.visible = s > 6 && s < end; if (!g.visible) return; const m = at(s), a = P(s - 4, m.gap / 2, .02), b = P(Math.min(len - 1, s + 4), m.gap / 2, .02); g.position.addVectors(a, b).multiplyScalar(.5); g.lookAt(a); });
   };
   update(25);
-  return { update, solid, count: Object.fromEntries(Object.entries(bins).map(([k, v]) => [k, v.length])), clear: b => b.h < 9 && b.walls[0][0].some(p => mid.some(m => (m.x - p[0]) ** 2 + (m.y - p[1]) ** 2 < 81)) };
+  return { update, train, solid, count: Object.fromEntries(Object.entries(bins).map(([k, v]) => [k, v.length])), clear: b => b.h < 9 && b.walls[0][0].some(p => mid.some(m => (m.x - p[0]) ** 2 + (m.y - p[1]) ** 2 < 81)) };
 }

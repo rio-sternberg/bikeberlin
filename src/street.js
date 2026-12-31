@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu';
-import { Discard, Fn, abs, attribute, float, floor, fract, max, min, mix, mx_noise_float, normalMap, positionWorld, sin, smoothstep, step, texture, vec2, vec3, vec4 } from 'three/tsl';
+import { Discard, Fn, abs, attribute, float, floor, fract, max, min, mix, mx_noise_float, normalMap, positionWorld, sin, smoothstep, step, texture, cameraPosition, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { tex } from './tex.js';
+import { LEAF_TILE, WEAR_TILE, ironSheet, leafSheets, wearSheets } from './wear.js';
+import { rng } from './random.js';
 
 export const KERB = .13;
 const S = 700, CELL = .5, N = S / CELL;
@@ -89,21 +91,28 @@ export function buildStreets(world, ground, scene, F) {
   const road = new THREE.MeshStandardNodeMaterial();
   const patchCell = floor(st.div(vec2(7.5, 3.1))), patchIn = fract(st.div(vec2(7.5, 3.1))), ph = hash2(patchCell);
   const patch = step(.86, ph).mul(step(.1, patchIn.x)).mul(step(patchIn.x, ph.mul(.9))).mul(step(.18, patchIn.y)).mul(step(patchIn.y, .82));
-  const crack = smoothstep(.12, .38, n1.add(n2.mul(.35))).mul(patch.oneMinus());
+  // two layers of the same sheet, one turned, so the repeat never shows; how worn a stretch is changes slowly along the street
+  const wear = wearSheets(), leaves = leafSheets(), turned = vec2(xy.x.mul(.79).sub(xy.y.mul(.61)), xy.x.mul(.61).add(xy.y.mul(.79))), uA = xy.div(WEAR_TILE), uB = turned.div(WEAR_TILE * 1.31).add(.37);
+  const old = smoothstep(-.35, .3, n3.add(n1.mul(.4))), wA = texture(wear.mask, uA), wB = texture(wear.mask, uB), asphalt = d.z.mul(step(1.3, f.y)).oneMinus(), fresh = patch.oneMinus();
+  const crack = max(wA.r, wB.r.mul(old)).mul(asphalt).mul(fresh), craze = max(wA.g.mul(old), wB.g.mul(smoothstep(.1, .5, n1))).mul(asphalt).mul(fresh), tar = max(wA.b.mul(smoothstep(-.2, .1, n1)), wB.b.mul(old)).mul(asphalt);
+  // saw-cut seam around every mended patch and a split along the outer rail
+  const pe = min(min(patchIn.x.sub(.1), ph.mul(.9).sub(patchIn.x)).mul(7.5), min(patchIn.y.sub(.18), float(.82).sub(patchIn.y)).mul(3.1)).abs(), seam = smoothstep(.034, .014, pe.add(n2.mul(.01))).mul(step(.86, ph)).mul(step(.06, patchIn.x)).mul(step(patchIn.x, ph.mul(.9).add(.04))).mul(step(.12, patchIn.y)).mul(step(patchIn.y, .88)).mul(asphalt);
+  const railGap = smoothstep(.035, .012, f.y.sub(1.36).add(n2.mul(.05)).abs()).mul(smoothstep(-.1, .25, n2.add(n1))).mul(asphalt);
   const aC = mix(T('asphalt_c', xy.div(2.6)), T('asphalt_c', xy.div(7.3).add(.37)), .4).rgb;
   const tone = aC.dot(vec3(.33)), grey = mix(vec3(tone), aC, .15).mul(vec3(.44, .465, .505));
-  let rc = mix(grey, T('cracks_c', xy.div(3.4)).rgb.mul(.62), crack.mul(.75));
-  rc = rc.mul(mix(float(1), mix(float(.72), float(1.22), step(.93, ph)), patch)).mul(float(1).add(n3.mul(.22)).add(n1.mul(.1)));
+  let rc = grey.mul(float(1).add(craze.mul(-.3)).add(smoothstep(.2, .6, n1).mul(old).mul(.1)));
+  rc = rc.mul(mix(float(1), mix(float(.5), float(1.3), step(.945, ph)), patch)).mul(float(1).add(n3.mul(.22)).add(n1.mul(.1)));
   rc = rc.mul(float(1).sub(smoothstep(.35, .62, n2.add(n1.mul(.5))).mul(.32)).sub(smoothstep(-2.6, -.6, f.x).mul(.12)));
   const inTrack = smoothstep(1.32, 1.24, f.y); rc = mix(rc, rc.mul(.9).add(.012), inTrack);
   const settC = T('sett_c', st.div(2.3)).rgb.mul(.62).mul(float(1).add(n3.mul(.2)));
+  rc = mix(rc, vec3(.012, .012, .013), max(max(crack, craze.mul(.85)), railGap).clamp(0, 1).mul(.9)); rc = mix(rc, vec3(.021, .021, .023), max(tar, seam).mul(.88));
   const isSett = d.z.mul(step(1.3, f.y));
   rc = mix(rc, settC, isSett);
-  const litter = (scale, amt) => T('litter_a', xy.div(scale)).r.mul(smoothstep(amt, amt.add(.25), n2.mul(.6).add(n1.mul(.5)).add(.45)));
-  const gut = litter(1.9, mix(float(1.4), float(.28), smoothstep(-1.1, -.05, f.x))), leafC = T('litter_c', xy.div(1.9)).rgb.mul(vec3(.95, .82, .5));
+  const away = smoothstep(9, 32, cameraPosition.sub(positionWorld).length()), lie = (amt, off) => { const k = texture(leaves.rank, xy.div(LEAF_TILE).add(off)).r, th = amt.oneMinus(); return mix(smoothstep(th, th.add(.06), k), amt.mul(amt).mul(.75), away).mul(step(.02, amt)); };
+  const drift = n2.mul(.5).add(n1.mul(.45)), gut = lie(smoothstep(-1.5, -.02, f.x).pow(2.2).mul(drift.add(.72)).mul(.85).add(drift.mul(.06).add(.045)).clamp(0, .9), 0), leafC = texture(leaves.color, xy.div(LEAF_TILE)).rgb.mul(.72);
   road.colorNode = mix(rc, leafC, gut);
-  road.roughnessNode = mix(float(.86), float(.93), crack).sub(smoothstep(.4, .7, n2.add(n1.mul(.5))).mul(.22));
-  road.normalNode = normalMap(mix(mix(T('asphalt_n', xy.div(2.6)), T('cracks_n', xy.div(3.4)), crack), T('sett_n', st.div(2.3)), isSett), vec2(1.1));
+  road.roughnessNode = mix(float(.88), float(.42), max(tar, seam)).sub(smoothstep(.4, .7, n2.add(n1.mul(.5))).mul(.22));
+  road.normalNode = normalMap(mix(mix(T('asphalt_n', xy.div(2.6)), texture(wear.normal, uA), max(max(wA.r, wA.g.mul(old)), wA.b.mul(.6)).mul(fresh)), T('sett_n', st.div(2.3)), isSett), vec2(1.1));
   const rm = new THREE.Mesh(grid(0), road); rm.receiveShadow = true; scene.add(rm);
 
   // Berlin pavement: granite slabs in the middle, small mosaic either side, red strip for the bike path
@@ -117,8 +126,9 @@ export function buildStreets(world, ground, scene, F) {
   let pc = mix(mos, slab, midBand); pc = mix(pc, bikeC, bk);
   pc = pc.mul(float(1).add(n3.mul(.18)).add(n1.mul(.12))).mul(float(1).sub(smoothstep(.45, .7, n2).mul(.28))).mul(smoothstep(-.1, .5, f.z).mul(.4).add(.6));
   const yard = smoothstep(16, 18, f.x); pc = mix(pc, T('soil_c', xy.div(2)).rgb.mul(.6), yard.mul(.6));
-  const pl = T('litter_a', xy.div(2.3).add(.4)).r.mul(smoothstep(.62, .9, n2.mul(.7).add(n1.mul(.5)).add(.4)));
-  pave.colorNode = Fn(() => { Discard(f.x.lessThan(.02)); return mix(pc, T('litter_c', xy.div(2.3).add(.4)).rgb.mul(vec3(.95, .8, .48)), pl); })();
+  const pl = lie(smoothstep(1.2, .1, f.x).mul(.3).add(smoothstep(.9, .1, f.z).mul(.32)).mul(drift.add(.8)).add(drift.mul(.16).add(.03)).clamp(0, .85), .4);
+  const gum = smoothstep(.5, .35, fract(xy.mul(1.7).add(n2)).sub(.5).length().mul(34)).mul(step(.72, hash2(floor(xy.mul(1.7).add(n2)))));
+  pave.colorNode = Fn(() => { Discard(f.x.lessThan(.02)); return mix(pc.mul(gum.mul(.45).oneMinus()), texture(leaves.color, xy.div(LEAF_TILE).add(.4)).rgb.mul(.72), pl); })();
   pave.roughnessNode = float(.84);
   pave.normalNode = normalMap(mix(T('mosaic_n', xy.div(1.5)), T('granite_n', xy.div(1.4)), max(midBand, bk)), vec2(1));
   const pm = new THREE.Mesh(grid(KERB), pave); pm.receiveShadow = true; scene.add(pm);
@@ -135,6 +145,13 @@ export function buildStreets(world, ground, scene, F) {
   for (const w of world.ways) if (w.t.railway === 'tram') { const l = resample(w.p, 1.5); for (const s of [-1, 1]) { const c = s * .7175; steel.strip(l, c + .034, c - .034, lift(.016)); groove.strip(l, c - s * .034 + .024, c - s * .034 - .024, lift(.013)); groove.strip(l, c + .062, c - .062, lift(.009), [.6, .6, .62]); } }
   const off = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide };
   scene.add(groove.mesh(Object.assign(new THREE.MeshStandardNodeMaterial({ ...off, roughness: .9 }), { colorNode: attribute('color', 'vec3').mul(.045) })), steel.mesh(new THREE.MeshStandardNodeMaterial({ ...off, polygonOffsetFactor: -4, color: '#8d8f92', metalness: .85, roughness: .32 })));
+
+  // iron covers, grates and caps, each in its collar of tar
+  const iron = ironSheet(), lid = { p: [], n: [], u: [], i: [] }, rr = rng('deckel');
+  const put = (x, y, a, w, h, k) => { const o = lid.p.length / 3, c = Math.cos(a), s = Math.sin(a), up = F.roadAt(x, y) > 0 ? KERB + .006 : .009; for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const X = x + (u * w * c - v * h * s) / 2, Y = y + (u * w * s + v * h * c) / 2; lid.p.push(X, ground(X, Y) + up, -Y); lid.n.push(0, 1, 0); lid.u.push((k + (u + 1) / 2 * .98 + .01) / 4, (v + 1) / 2 * .98 + .01); } lid.i.push(o, o + 1, o + 2, o, o + 2, o + 3); };
+  for (const l of lines) for (let i = 12 + (rr() * 30 | 0); i < l.length - 2; i += 46 + (rr() * 26 | 0)) { const dx = l[i + 1][0] - l[i - 1][0], dy = l[i + 1][1] - l[i - 1][1], q = Math.hypot(dx, dy) || 1, a = Math.atan2(dy, dx), at = o => [l[i][0] - dy / q * o, l[i][1] + dx / q * o]; put(...at(.27), a, .5, .5, 1); const m = rr(); if (m < .5) put(...at(1.2 + rr()), a + rr(), .34, .34, 2); if (m > .3) put(...at(-1.6 - rr() * 2), a, .52, .52, 3); if (m > .8) put(...at(-2.6), a, .74, .74, 0); }
+  for (const w of world.ways) if (CARS.includes(w.t.highway)) { const l = resample(w.p, 1); for (let i = 9 + (rr() * 12 | 0); i < l.length - 1; i += 24 + (rr() * 22 | 0)) { const dx = l[i + 1][0] - l[i][0], dy = l[i + 1][1] - l[i][1], o = (rr() - .5) * 4, x = l[i][0] - dy * o, y = l[i][1] + dx * o; if (F.tramAt(x, y) > 2 && F.roadAt(x, y) < -1) put(x, y, rr() * 6, .78, .78, 0); } }
+  { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(lid.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(lid.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(lid.u, 2)); g.setIndex(lid.i); const m = new THREE.MeshStandardNodeMaterial({ ...off, polygonOffsetFactor: -3, map: iron.color, alphaTest: .5, roughness: .5, metalness: .45 }); m.normalNode = normalMap(texture(iron.normal, uv()), vec2(1)); const o = new THREE.Mesh(g, m); o.receiveShadow = true; scene.add(o); }
 
   // markings
   const paint = new Ribbon(), white = [1, 1, 1], h = lift(.012);

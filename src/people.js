@@ -19,10 +19,10 @@ function body(v, fine) {
     const g = sculpt(f, lo, hi, size * q), p = g.attributes.position, b = new Float32Array(p.count * 4), s = new Float32Array(p.count).fill(slot); for (let i = 0; i < p.count; i++) b.set(bones ? bones(p.getX(i), p.getY(i), p.getZ(i)) : [0, 0, 0, 0], i * 4);
     g.setAttribute('bone', new THREE.BufferAttribute(b, 4)); g.setAttribute('slot', new THREE.BufferAttribute(s, 1)); out.push(g); };
   const leg = (x, y) => [Math.sign(x) || 1, ss(HIP + .07, HIP - .1, y) * Math.min(1, Math.abs(x) / .035), ss(KNEE + .07, KNEE - .07, y), 0], arm = (x, y) => [Math.sign(x) || 1, 1, ss(ELB + .06, ELB - .06, y), 1], S = [-1, 1], w = v.w, hx = .09 * v.hip;
-  const fold = (f, a, k) => (x, y, z) => f(x, y, z) + (fine ? a * Math.sin(y * k + Math.sin(x * 31 + z * 17) * 1.7) * Math.sin(x * 23 - z * 29 + y * 9) : 0);
+  const fold = (f, a, k) => (x, y, z) => f(x, y, z) + (fine ? a * (Math.sin(y * k + x * 37 + Math.sin(z * 21 + y * 13) * 2.3) * .5 + Math.sin(y * k * .43 - x * 19 + z * 33) * .6) * (.35 + .65 * Math.max(0, Math.sin(y * 7.3 + x * 11 + z * 9))) : 0);
 
   // trousers with a break over the shoe
-  add(fold(melt([ell([0, .95, -.005], [.158 * v.hip, .13, .112]), ell([0, .93, -.05], [.14 * v.hip, .11, .085]), ...S.flatMap(s => [cap([s * hx, .9, 0], [s * hx * 1.02, .52, .012], .082 * v.hip, .058), cap([s * hx * 1.02, .52, .012], [s * hx * 1.05, .1, -.012], .058, .05), ell([s * hx * 1.02, .36, -.028], [.05, .12, .05]), cap([s * hx * 1.05, .1, -.008], [s * hx * 1.05, .07, 0], .054, .056)])], .035), .0045, 62), [-.24, .02, -.2], [.24, 1.12, .2], .021, LEGS, leg);
+  add(fold(melt([ell([0, .95, -.005], [.158 * v.hip, .13, .112]), ell([0, .93, -.05], [.14 * v.hip, .11, .085]), ...S.flatMap(s => [cap([s * hx, .9, 0], [s * hx * 1.02, .52, .012], .082 * v.hip, .058), cap([s * hx * 1.02, .52, .012], [s * hx * 1.05, .1, -.012], .058, .05), ell([s * hx * 1.02, .36, -.028], [.05, .12, .05]), cap([s * hx * 1.05, .1, -.008], [s * hx * 1.05, .07, 0], .054, .056)])], .035), .003, 52), [-.24, .02, -.2], [.24, 1.12, .2], .021, LEGS, leg);
   // shoes
   for (const s of S) add(cut(melt([ell([s * hx * 1.08, .045, .085], [.044, .042, .09]), ell([s * hx * 1.05, .055, -.02], [.041, .055, .062]), slab([s * hx * 1.07, .014, .045], [.043, .014, .125], .012)], .02), (x, y) => y - .001), [s * hx * 1.07 - .07, -.02, -.12], [s * hx * 1.07 + .07, .13, .21], .013, SHOE, () => [s, 1, 1, 0]);
 
@@ -34,14 +34,14 @@ function body(v, fine) {
   const TX = .175 * w, sleeves = S.flatMap(s => [cap([s * TX, SHO, -.012], [s * (TX + .042), ELB, -.02], .06, .047), cap([s * (TX + .042), ELB, -.02], [s * (TX + .062), .9, .02], .047, .036)]);
   const tf = melt(torso, .06), sf = melt(sleeves, .03);
   let jacket = melt([tf, sf], .028); if (fine) { jacket = cut(jacket, slab([0, 1.1, .16], [.0035, .42, .06], .001), .008); jacket = cut(jacket, melt([ell([0, 1.53, .03], [.056, .05, .062])], .01), .008); }
-  add(cut(fold(jacket, .0055, 48), (x, y) => y - low, .012), [-.34, low - .05, -.22], [.34, 1.58, .22], .021, TOP, (x, y, z) => { const a = Math.max(0, Math.min(1, .5 + (tf(x, y, z) - sf(x, y, z)) / .07)); if (a > .02) { const b = arm(x, y); b[1] = a; b[2] *= a; return b; } if (coat && y < HIP) { const b = leg(x, y); b[1] *= .55; b[2] = 0; return b; } return [0, 0, 0, 0]; });
+  add(cut(fold(jacket, .0034, 44), (x, y) => y - low, .012), [-.34, low - .05, -.22], [.34, 1.58, .22], .021, TOP, (x, y, z) => { const a = Math.max(0, Math.min(1, .5 + (tf(x, y, z) - sf(x, y, z)) / .07)); if (a > .02) { const b = arm(x, y); b[1] = a; b[2] *= a; return b; } if (coat && y < HIP) { const b = leg(x, y); b[1] *= .55; b[2] = 0; return b; } return [0, 0, 0, 0]; });
   // hands
   for (const s of S) { const X = s * (TX + .064); add(melt([ell([X, .855, .028], [.021, .043, .034]), ...[0, 1, 2, 3].map(i => cap([X, .825, .008 + i * .0145], [X - s * .012, .772 + Math.abs(i - 1.4) * .007, .014 + i * .0135], .0085, .007)), cap([X, .872, .052], [X - s * .006, .822, .068], .0095, .008)], .008), [X - .05, .75, -.03], [X + .05, .92, .09], .0085, SKIN, () => [s, 1, 1, 1]); }
 
   // head: skull, jaw, brow, nose, lips, ears, eye sockets
   const n = (y, z) => [0, y, z], head = cut(cut(melt([ell(n(1.665, .002), [.076, .092, .094]), ell(n(1.607, .03), [.055, .052, .056]), ell(n(1.572, .054), [.026, .018, .022]), cap(n(1.685, .083), n(1.637, .107), .011, .0135), ell(n(1.6335, .1), [.019, .009, .012]), ell(n(1.604, .083), [.024, .0075, .012]), ell(n(1.594, .081), [.02, .007, .012]), ell(n(1.694, .078), [.05, .011, .016]), cap(n(1.43, -.02), n(1.59, -.012), .053, .049), ...S.flatMap(s => [ell([s * .077, 1.65, -.004], [.011, .031, .019]), ell([s * .038, 1.638, .06], [.026, .02, .024])])], .018), ell([.032, 1.672, .101], [.0165, .0095, .014]), .012), ell([-.032, 1.672, .101], [.0165, .0095, .014]), .012);
   add(head, [-.11, 1.42, -.12], [.11, 1.78, .14], .0105, SKIN);
-  if (fine) { for (const s of S) { add(ell([s * .032, 1.671, .083], [.0135, .0125, .0125]), [s * .032 - .02, 1.65, .065], [s * .032 + .02, 1.69, .1], .0055, LIGHT); add(ell([s * .032, 1.671, .0925], [.0062, .0062, .0045]), [s * .032 - .012, 1.66, .083], [s * .032 + .012, 1.682, .1], .0034, HAIR); add(cap([s * .016, 1.693, .0985], [s * .048, 1.695, .083], .0042, .003), [s * .032 - .026, 1.68, .068], [s * .032 + .026, 1.706, .11], .0045, HAIR); } }
+  if (fine) { for (const s of S) { add(ell([s * .032, 1.671, .083], [.0135, .0088, .0125]), [s * .032 - .02, 1.65, .065], [s * .032 + .02, 1.69, .1], .0055, LIGHT); add(ell([s * .032, 1.671, .0925], [.0062, .0062, .0045]), [s * .032 - .012, 1.66, .083], [s * .032 + .012, 1.682, .1], .0034, HAIR); add(cap([s * .016, 1.693, .0985], [s * .048, 1.695, .083], .0042, .003), [s * .032 - .026, 1.68, .068], [s * .032 + .026, 1.706, .11], .0045, HAIR); } }
   const face = ell([0, 1.632, .098], [.062, .072, .062]), lock = (f, a = .004) => (x, y, z) => f(x, y, z) + (fine ? a * Math.sin(x * 190 + Math.sin(y * 40) * 2) * Math.sin(z * 90 + y * 30) : 0);
   const hair = { short: [ell([0, 1.69, -.012], [.086, .087, .101])], bun: [ell([0, 1.686, -.012], [.085, .089, .102]), ell([0, 1.735, -.105], [.04, .038, .038])], long: [ell([0, 1.684, -.01], [.088, .092, .104]), cap([0, 1.66, -.055], [0, 1.44, -.075], .072, .06, 1.15, .62), ...S.map(s => cap([s * .068, 1.66, .005], [s * .075, 1.45, .01], .03, .02))], beanie: [ell([0, 1.655, -.03], [.081, .075, .085])] }[v.hair];
   add(cut(lock(melt(hair, .03)), v.hair === 'beanie' ? (x, y) => 1.7 - y : face, .012), [-.13, 1.36, -.17], [.13, 1.81, .13], .0125, HAIR);
@@ -49,7 +49,7 @@ function body(v, fine) {
   if (v.scarf) { const R = (x, y, z) => { const a = Math.hypot(x, (z + .005) * .92) - .068; return Math.hypot(a, (y - 1.5 - z * -.25) * .7) - .033 + (fine ? .005 * Math.sin(Math.atan2(x, z) * 7 + y * 60) : 0); }; add(melt([R, cap([.03, 1.47, .095], [.045, 1.24, .125], .03, .036, 1, .5)], .025), [-.15, 1.18, -.13], [.15, 1.6, .18], .015, BAG); }
   if (v.bag === 'pack') { add(melt([slab([0, 1.24, -.19], [.14, .2, .068], .05), slab([0, 1.14, -.255], [.105, .085, .025], .022)], .015), [-.18, .98, -.31], [.18, 1.48, -.08], .021, BAG); for (const s of S) add(melt([cap([s * .1, 1.44, -.13], [s * .105, 1.488, -.03], .014), cap([s * .105, 1.488, -.03], [s * .112, 1.4, .095], .014), cap([s * .112, 1.4, .095], [s * .14, 1.15, .06], .013)], .012), [s * .12 - .06, 1.1, -.17], [s * .12 + .06, 1.52, .14], .0135, BAG); }
   if (v.bag === 'side') { add(slab([.235, .9, .0], [.045, .1, .125], .022), [.16, .76, -.16], [.32, 1.04, .16], .018, BAG); add(melt([cap([.215, .98, .02], [-.02, 1.3, .135], .009), cap([-.02, 1.3, .135], [-.11, 1.488, .0], .009), cap([-.11, 1.488, 0], [.05, 1.25, -.13], .009), cap([.05, 1.25, -.13], [.215, .98, -.03], .009)], .008), [-.15, .94, -.17], [.27, 1.52, .17], .0125, BAG); }
-  if (v.bag === 'tote') add(slab([-.265, .93, .0], [.022, .17, .16], .016), [-.33, .72, -.2], [-.21, 1.14, .2], .018, LIGHT);
+  if (v.bag === 'tote') { add(melt([slab([-.255, .9, -.02], [.026, .165, .145], .024), ell([-.262, .8, -.02], [.045, .07, .12])], .04), [-.34, .68, -.2], [-.18, 1.1, .16], .017, BAG); for (const z of [-.06, .03]) add(melt([cap([-.25, 1.05, z], [-.2, 1.44, z * .4 - .01], .008), cap([-.2, 1.44, z * .4 - .01], [-.12, 1.49, z * .4 - .01], .008)], .01), [-.29, 1.02, -.1], [-.09, 1.53, .07], .0115, BAG); }
   return mergeGeometries(out);
 }
 
@@ -59,7 +59,7 @@ const COL = l => l.map(c => new THREE.Color(c)), TOPS = COL(['#16181b', '#1d2534
 function material() {
   const m = new THREE.MeshStandardNodeMaterial(), A = attribute('iA', 'vec4'), B = attribute('iB', 'vec4'), C = attribute('iC', 'vec4'), D = attribute('iD', 'vec4'), E = attribute('iE', 'vec4'), bone = attribute('bone', 'vec4'), slot = attribute('slot', 'float');
   const side = bone.x, isArm = bone.w, ph = B.x.add(step(side, 0).mul(Math.PI)).add(isArm.mul(Math.PI)), amp = B.y, sw = sin(ph);
-  const upper = mix(B.z.add(sw.mul(amp).mul(.44)).add(amp.mul(.05)), C.x.add(sw.mul(amp).mul(.42)), isArm).negate(), flex = B.w.add(amp.mul(max(cos(ph.add(.35)), 0).pow(1.4).mul(.95).add(.1))), lower = mix(flex, C.y.add(amp.mul(sw.mul(.5).add(.5)).mul(.4)).negate(), isArm);
+  const upper = mix(B.z.add(sw.mul(amp).mul(.44)).add(amp.mul(.05)), C.x.add(sw.mul(amp).mul(.42).mul(step(C.x, .5))), isArm).negate(), flex = B.w.add(amp.mul(max(cos(ph.add(.35)), 0).pow(1.4).mul(.95).add(.1))), lower = mix(flex, C.y.add(amp.mul(sw.mul(.5).add(.5)).mul(.4).mul(step(C.x, .5))).negate(), isArm);
   const rot = (p, y0, a) => { const y = p.y.sub(y0), c = cos(a), s = sin(a); return vec3(p.x, y.mul(c).sub(p.z.mul(s)).add(y0), y.mul(s).add(p.z.mul(c))); }, spin = (n, a) => { const c = cos(a), s = sin(a); return vec3(n.x, n.y.mul(c).sub(n.z.mul(s)), n.y.mul(s).add(n.z.mul(c))); };
   const a2 = lower.mul(bone.z), a1 = upper.mul(bone.y); let p = rot(positionGeometry, mix(float(KNEE), float(ELB), isArm), a2); p = rot(p, mix(float(HIP), float(SHO), isArm), a1); let n = spin(normalGeometry, a2.add(a1));
   const sway = sin(B.x).mul(amp); p = vec3(p.x.add(sway.mul(.018).mul(smoothstep(0, 1, p.y))), p.y.add(cos(B.x.mul(2)).mul(amp).mul(.018)).sub(amp.mul(.022)), p.z.add(amp.mul(.05).mul(smoothstep(.9, 1.7, p.y))));
@@ -99,16 +99,16 @@ export function buildPeople({ world, ground, scene, F, lines, solids, tables, st
     p.x = A[0] + (B[0] - A[0]) * t - dy / q * p.side; p.y = A[1] + (B[1] - A[1]) * t + dx / q * p.side; const want = Math.atan2(dy * p.dir, dx * p.dir) + Math.PI / 2, d = Math.atan2(Math.sin(want - p.a), Math.cos(want - p.a)); p.a += d * Math.min(1, dt * 5); p.phase += p.sp * dt * 4.5 / p.scale; p.h = kerb(p.x, p.y); p.amp = .75 + (p.sp - 1.05) * .45; p.move = p.sp * dt;
   };
   for (const p of folk) if (p.L) { at(p, 0); p.a = Math.atan2(p.L[Math.min(p.L.length - 1, p.i + 2)][1] - p.y, p.L[Math.min(p.L.length - 1, p.i + 2)][0] - p.x) + Math.PI / 2 + (p.dir < 0 ? Math.PI : 0); }
-  const look = new THREE.Vector3(), near = [];
+  const look = new THREE.Vector3(), near = [], cross = [];
   const update = (dt, now, cam) => {
     cam.getWorldDirection(look); const l = Math.hypot(look.x, look.z) || 1, lx = look.x / l, lz = look.z / l, e = cam.position; near.length = 0; for (const v of mesh) for (const q of v) q.n = 0;
     for (const p of folk) {
       if (p.L) { const wait = p.stop > 0; if (wait) { p.stop -= dt; p.amp *= .9; p.move = 0; } else at(p, dt); }
-      const dx = p.x - e.x, dz = -p.y - e.z, d = Math.hypot(dx, dz); if (d < 6) near.push([p.x, p.y, .24, p]); if (d > 130 || (d > 14 && dx * lx + dz * lz < d * .45)) continue;
+      const dx = p.x - e.x, dz = -p.y - e.z, d = Math.hypot(dx, dz); if (d < 6 && !p.ride) near.push([p.x, p.y, .24, p]); if (d > 130 || (d > 14 && dx * lx + dz * lz < d * .45)) continue;
       const q = mesh[p.v][d < 17 && mesh[p.v][0].n < mesh[p.v][0].N ? 0 : 1]; if (q.n >= q.N) continue; const o = q.n++ * FL, b = q.b.array, t = now + p.seed, sway = p.idle ? Math.sin(t * .7) * .02 : 0;
       b[o] = p.x; b[o + 1] = p.h; b[o + 2] = -p.y; b[o + 3] = p.a + sway; b[o + 4] = p.phase; b[o + 5] = p.amp; b[o + 6] = p.hip; b[o + 7] = p.knee; b[o + 8] = p.arm + (p.sit ? Math.max(0, Math.sin(t * .5)) ** 8 * .35 : sway); b[o + 9] = p.elbow + (p.sit ? Math.max(0, Math.sin(t * .5)) ** 8 * .7 : 0); b[o + 10] = p.scale; b[o + 11] = p.look + (p.idle ? Math.sin(t * .31) * .5 : Math.sin(t * .4) * .18); b.set(p.col, o + 12); b.set(p.leg, o + 16); b[o + 20] = p.move;
     }
     for (const v of mesh) for (const q of v) { q.g.instanceCount = q.n; q.m.visible = q.n > 0; if (q.n) { q.b.clearUpdateRanges(); q.b.addUpdateRange(0, q.n * FL); q.b.needsUpdate = true; } }
   };
-  return { update, near, folk, lanes, count: { gehend: folk.filter(p => p.L).length, sitzend: folk.filter(p => p.sit).length, wartend: folk.filter(p => p.stand).length }, tris: mesh.map(v => v.map(q => q.g.index.count / 3)) };
+  return { update, near, cross, add: o => { person(o); return folk.at(-1); }, folk, lanes, count: { gehend: folk.filter(p => p.L).length, sitzend: folk.filter(p => p.sit).length, wartend: folk.filter(p => p.stand).length }, tris: mesh.map(v => v.map(q => q.g.index.count / 3)) };
 }

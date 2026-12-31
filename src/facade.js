@@ -6,7 +6,7 @@ import { tex } from './tex.js';
 import { isStill } from './kit.js';
 
 import { hash, rng } from './random.js';
-import { DECAL, KIND, SIGNS, decalAtlas, interiorTable, signAtlas, signUV } from './shops.js';
+import { DECAL, KIND, SIGNS, decalAtlas, displayAtlas, interiorTable, signAtlas, signUV } from './shops.js';
 export { hash, rng };
 const C = c => new THREE.Color(c);
 
@@ -76,6 +76,7 @@ const ROOF = ['#7d4636', '#6b4034', '#565250', '#84503c', '#4d4b4b'].map(C), AWN
 
 export function buildHouses(world, ground, scene) {
   const q = makeQueries(world), P = parts(), wall = new Quads(), trim = new Quads(), roof = new Quads(), glass = new Quads(), sign = new Quads(), wood = new Quads(), decal = new Quads(), yard = new Quads(), signTex = signAtlas(), decalTex = decalAtlas(), props = {}, shops = (world.shops ?? []).map(([x, y, k, seat]) => ({ x, y, k, seat }));
+  { const q0 = glass.quad; glass.quad = (a, b, c, d, _, ...rest) => q0.call(glass, a, b, c, d, new THREE.Color(a.distanceTo(b) / 10, a.distanceTo(d) / 10, 0), ...rest); } // panes carry their size instead of a colour
   const inst = Object.fromEntries(Object.keys(P).map(k => [k, []]));
   const M = new THREE.Matrix4(), stats = { street: 0, yard: 0, plain: 0, windows: 0, shops: 0 };
 
@@ -203,22 +204,24 @@ export function buildHouses(world, ground, scene) {
   const open = mix(float(.12), float(.42), h2), curtain = step(h1, .62).mul(smoothstep(open.add(.02), open, gu.x).add(smoothstep(open.oneMinus().sub(.02), open.oneMinus(), gu.x)).clamp(0, 1)).mul(float(.78).add(sin(gu.x.mul(95)).mul(.16)));
   const blind = step(.8, h1).mul(step(mix(float(.35), float(.9), h2), gu.y)).mul(float(.8).add(step(.5, fract(gu.y.mul(26))).mul(.12)));
   // A real little room behind every pane: follow the view ray to the wall, floor, ceiling or back of a box.
-  const shop = step(1500, id), px = dFdx(wp), py = dFdy(wp), ux = dFdx(uv()), uy = dFdy(uv()), det = ux.x.mul(uy.y).sub(uy.x.mul(ux.y)), inv = det.abs().max(1e-9).reciprocal().mul(sgn(det));
-  const du = px.mul(uy.y).sub(py.mul(ux.y)).mul(inv), dv = py.mul(ux.x).sub(px.mul(uy.x)).mul(inv), ray = normalize(wp.sub(cameraPosition)), into = ray.dot(normalWorld).abs().max(.03);
-  const slope = vec2(ray.dot(du).div(du.dot(du).max(1e-4)), ray.dot(dv).div(dv.dot(dv).max(1e-4))).div(into); // movement in pane units per metre of depth
+  const shop = step(1500, id), paneW = vc.x.mul(10).max(.1), paneH = vc.y.mul(10).max(.1), ray = normalize(wp.sub(cameraPosition)), into = ray.dot(normalWorld).abs().max(.03);
+  const slope = vec2(ray.dot(vec3(normalWorld.z, 0, normalWorld.x.negate())).div(paneW), ray.y.div(paneH)).div(into); // movement in pane units per metre of depth
   const lo = mix(vec2(-.7, -.42), vec2(-.12, -.12), shop), hi = mix(vec2(1.7, 1.3), vec2(1.12, 1.12), shop), deep = mix(float(3.4), float(4.6), shop);
   const wallT = mix(lo, hi, step(0, slope)).sub(gu).div(slope.abs().max(1e-4).mul(sgn(slope).add(.0001))), z = min(min(wallT.x, wallT.y), deep).max(0), hit = gu.add(slope.mul(z)), isBack = step(deep.sub(.01), z), isSide = step(wallT.x, wallT.y).mul(isBack.oneMinus()), up01 = step(.5, hit.y), rel = hit.sub(lo).div(hi.sub(lo));
   const tab = interiorTable(), ku = floor(id.sub(2000).div(1000)).add(.5).div(18).clamp(0, 1), t0 = texture(tab, vec2(ku, .25)), t1 = texture(tab, vec2(ku, .75));
   const h3 = fract(sin(id.mul(39.42)).mul(9341.7)), h4 = fract(sin(id.mul(11.13)).mul(6151.3)), along = mix(rel.x, z.div(deep), isSide);
   const goods = vec2(along.mul(mix(float(9), float(60), h3)), rel.y.mul(6.5)), gc = floor(goods), gf2 = fract(goods), gh = fract(sin(gc.x.mul(12.7).add(gc.y.mul(71.3)).add(id)).mul(4375.85)), item = step(gf2.y, gh.mul(.5).add(.38)).mul(step(.08, gf2.x)).mul(step(gf2.x, .92)).mul(step(.12, gh)).mul(step(rel.y, .8));
   const goodsCol = mix(mix(vec3(.62, .5, .34), vec3(.5, .16, .1), step(.45, gh)), mix(vec3(.16, .3, .3), vec3(.75, .7, .6), step(.85, gh)), step(.68, gh)), shelfCol = mix(vec3(.2, .13, .08), mix(goodsCol, vec3(.72, .7, .66).mul(gh.mul(.6).add(.5)), t1.w.mul(.7).mul(shop)), item).mul(gf2.y.mul(-.35).add(1));
-  const picture = step(.3, rel.x).mul(step(rel.x, .52)).mul(step(.5, rel.y)).mul(step(rel.y, .74)).mul(isBack), plaster = mix(mix(mix(vec3(.62, .56, .46), vec3(.3, .42, .42), step(.6, h3)), vec3(.55, .3, .2), step(.86, h3)), t1.xyz, shop);
+  const picture = step(.3, rel.x).mul(step(rel.x, .52)).mul(step(.5, rel.y)).mul(step(rel.y, .74)).mul(isBack), plaster = mix(mix(mix(vec3(.62, .56, .46), vec3(.3, .42, .42), step(.6, h3)), vec3(.55, .3, .2), step(.86, h3)), t1.xyz.mul(.5), shop);
   const floorC = vec3(.3, .2, .12).mul(step(.06, fract(hit.x.mul(6))).mul(.3).add(.7)), lampSpot = smoothstep(.34, .0, vec2(hit.x.sub(.5).mul(.8), z.div(deep).sub(.5)).length()), ceil = vec3(.7, .67, .6).add(lampSpot.mul(3));
   const vert = mix(mix(plaster, mix(vec3(.5, .2, .12), vec3(.15, .25, .35), h4), picture), shelfCol, max(shop.mul(max(step(h3, t0.x).mul(isBack), step(h4, t0.y).mul(isSide))).mul(step(rel.y, mix(float(.55), float(.86), h4))), shop.oneMinus().mul(step(.72, h4)).mul(isBack))), surf = mix(mix(floorC, ceil, up01), vert, max(isBack, isSide)), frost = shop.mul(step(gu.y, t0.w));
+  // goods in the window: a cut-out sheet .55 m behind the pane, one drawing per kind of shop
+  const kn = floor(id.sub(2000).div(1000)).clamp(0, 17), dh = gu.add(slope.mul(.55)), shopW = paneW, dx01 = dh.x.mul(shopW.div(5.2)).add(h4.mul(.6)), dy01 = dh.y.mul(paneH).sub(.32).div(1.9), dIn = step(.002, dy01).mul(step(dy01, .995)).mul(step(0, dh.x)).mul(step(dh.x, 1)).mul(shop);
+  const show = texture(displayAtlas(), vec2(fract(dx01).mul(.992).add(.004).add(kn.mod(2)).mul(.5), float(1).sub(floor(kn.div(2)).add(1).div(9)).add(dy01.clamp(.004, .99).div(9)))).level(0), shown = show.a.mul(dIn);
   const lampOn = max(shop, step(.72, h2)), light = mix(float(1).div(z.mul(.75).add(1)).mul(.3), float(.85).sub(z.mul(.06)).mul(mix(float(1), t0.z, shop)), lampOn), cover = max(max(curtain, blind).mul(shop.oneMinus()), frost);
   const cloth = mix(vec3(.62, .58, .5), vec3(.5, .48, .42), blind);
   glassMat.colorNode = mix(vec3(.012), cloth.mul(mix(float(.95), curtain.mul(.4).add(.6), step(.01, curtain))), cover);
-  glassMat.emissiveNode = mix(surf.mul(light).mul(mix(vec3(.8, .9, 1), vec3(1, .78, .5), lampOn)), vec3(0), cover).mul(mix(float(.32), float(.62), shop));
+  glassMat.emissiveNode = mix(mix(surf.mul(light), show.rgb.mul(light.mul(.55).add(.3)), shown).mul(mix(vec3(.8, .9, 1), vec3(1, .78, .5), lampOn)), vec3(0), cover).mul(mix(float(.32), float(.62), shop));
   const woodMat = new THREE.MeshStandardNodeMaterial({ roughness: .5, side: THREE.DoubleSide }); woodMat.colorNode = mix(vec3(vc.dot(vec3(.3, .55, .15))), vc, .72).mul(.8).mul(float(.93).add(noise(5).mul(.16)));
   const signMat = new THREE.MeshStandardNodeMaterial({ roughness: .5, map: signTex, alphaTest: .4 }), decalMat = new THREE.MeshStandardNodeMaterial({ roughness: .75, map: decalTex, alphaTest: .4 });
   const yardMat = new THREE.MeshBasicNodeMaterial(), yv = uv(), leafy = mx_fractal_noise_float(vec3(yv.x.mul(9), yv.y.mul(11), 3), 3); yardMat.colorNode = mix(mix(vec3(.62, .55, .42), vec3(.05, .07, .09), step(.55, yv.y).mul(step(yv.y, .85)).mul(step(.25, fract(yv.x.mul(3)))).mul(step(fract(yv.x.mul(3)), .7))), mix(vec3(.07, .12, .03), vec3(.3, .32, .08), leafy.add(.5).clamp(0, 1)), smoothstep(.42, .3, yv.y.add(leafy.mul(.25)))).mul(.8);

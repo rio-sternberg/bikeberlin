@@ -59,7 +59,7 @@ export function makeRide({ world, ground, scene, camera, F, solids, sunAt, peopl
   const rider = makeRider(); scene.add(rider.root);
   const s = { x: -94.6, y: -183.0, a: Math.atan2(118, 82), v: 0, steer: 0, lean: 0, crank: .6, roll: 0, h: 0, pitch: 0, first: true, yaw: 0, tilt: 0, bump: 0, hint: '' }, key = new Set();
   const road = (x, y) => ground(x, y) + (F.roadAt(x, y) > 0 ? KERB : 0); s.h = road(s.x, s.y);
-  const cars = solids.cars, round = solids.round;
+  const cars = solids.cars, round = solids.round, moving = solids.moving ?? [];
 
   // street names
   const named = []; for (const w of world.ways) if (w.t.name && /^(primary|secondary|tertiary|residential|living_street|pedestrian|service)$/.test(w.t.highway)) for (let i = 1; i < w.p.length; i++) named.push([w.p[i - 1], w.p[i], w.t.name]);
@@ -73,7 +73,7 @@ export function makeRide({ world, ground, scene, camera, F, solids, sunAt, peopl
     #hud .keys{position:absolute;left:50%;top:28px;transform:translateX(-50%);background:#10151bb8;padding:12px 20px;border-radius:12px;font-size:15px;transition:opacity .8s;white-space:nowrap;text-shadow:none}#hud kbd{font:700 13px ui-monospace,monospace;background:#fff;color:#111;border-radius:5px;padding:2px 7px;margin:0 4px 0 12px}#hud kbd:first-child{margin-left:0}
     #hud .src{position:absolute;right:30px;bottom:14px;font-size:11px;opacity:.75}#hud .src a{color:inherit;pointer-events:auto}
     @media(max-width:760px){#hud .keys{white-space:normal;width:80%;line-height:2}#hud .place canvas{width:76px;height:76px}#hud .src{left:28px;right:auto;bottom:6px}}</style>
-    <div class="keys"><kbd>W</kbd>treten<kbd>A</kbd><kbd>D</kbd>lenken<kbd>S</kbd>bremsen<kbd>Shift</kbd>schneller<kbd>C</kbd>Ansicht<kbd>H</kbd>Hilfe</div>
+    <div class="keys"><kbd>W</kbd>treten<kbd>A</kbd><kbd>D</kbd>lenken<kbd>S</kbd>bremsen<kbd>Shift</kbd>schneller<kbd>E</kbd>klingeln<kbd>C</kbd>Ansicht<kbd>M</kbd>Ton<kbd>H</kbd>Hilfe</div>
     <div class="place"><canvas width="224" height="224"></canvas><div><b></b><small></small></div></div><div class="kmh"><span>0</span><small>km/h</small></div>
     <div class="src">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> · Geoportal Berlin</div>`; ui.id = 'hud'; document.body.append(ui);
   const $ = q => ui.querySelector(q), keys = $('.keys'), kmh = $('.kmh span'), name = $('b'), sub = $('.place small'), map = $('canvas').getContext('2d');
@@ -91,6 +91,7 @@ export function makeRide({ world, ground, scene, camera, F, solids, sunAt, peopl
 
   const hit = (x, y) => { // what the bike would run into, with the direction out of it
     for (const [cx, cy, a, l, w] of cars) { const dx = x - cx, dy = y - cy; if (dx * dx + dy * dy > 12) continue; const c = Math.cos(a), n = Math.sin(a), u = dx * c + dy * n, v = -dx * n + dy * c, pu = l + .3 - Math.abs(u), pv = w + .3 - Math.abs(v); if (pu > 0 && pv > 0) return pu < pv ? [c * Math.sign(u), n * Math.sign(u), pu] : [-n * Math.sign(v), c * Math.sign(v), pv]; }
+    for (const [cx, cy, a, l, w] of moving) { const dx = x - cx, dy = y - cy, c = Math.cos(a), n = Math.sin(a), u = dx * c + dy * n, v = -dx * n + dy * c, pu = l + .3 - Math.abs(u), pv = w + .3 - Math.abs(v); if (pu > 0 && pv > 0) return pu < pv ? [c * Math.sign(u), n * Math.sign(u), pu] : [-n * Math.sign(v), c * Math.sign(v), pv]; }
     for (const [cx, cy, r] of round) { const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy); if (d < r + .3) return [dx / (d || 1), dy / (d || 1), r + .3 - d]; }
     for (const [cx, cy, r, p] of people.near) { const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy); if (d < r + .3) { p.stop = 1.5; return [dx / (d || 1), dy / (d || 1), r + .3 - d]; } }
     const w = F.wallAt(x, y); if (w < .55) { const e = .5, gx = F.wallAt(x + e, y) - F.wallAt(x - e, y), gy = F.wallAt(x, y + e) - F.wallAt(x, y - e), l = Math.hypot(gx, gy) || 1; return [gx / l, gy / l, .55 - w]; }

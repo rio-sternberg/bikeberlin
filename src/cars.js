@@ -8,7 +8,7 @@ const lerp = THREE.MathUtils.lerp;
 const curve = pts => x => { if (x <= pts[0][0]) return pts[0][1]; for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const t = (x - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]), s = t * t * (3 - 2 * t); return lerp(pts[i - 1][1], pts[i][1], (s + t) / 2); } return pts.at(-1)[1]; };
 
 // Our own shapes, no real models. z runs from tail (-) to nose (+); cab = foot and top of rear screen, top and foot of windscreen.
-const TYPES = {
+export const TYPES = {
   kompakt: { L: 4.1, W: 1.78, H: 1.46, belt: .95, nose: .8, cab: [-1.99, -1.5, .22, 1.08], wb: 1.29, r: .315, doors: [-1.12, -.22, .74], spokes: 5 },
   kombi: { L: 4.68, W: 1.83, H: 1.46, belt: .95, nose: .78, cab: [-2.27, -1.8, .2, 1.1], wb: 1.4, r: .33, doors: [-1.72, -.86, .04, .84], spokes: 10 },
   limo: { L: 4.7, W: 1.83, H: 1.43, belt: .95, nose: .78, cab: [-1.86, -.95, .2, 1.12], wb: 1.42, r: .335, doors: [-.94, -.04, .84], spokes: 7 },
@@ -16,7 +16,7 @@ const TYPES = {
   bus: { L: 4.95, W: 1.93, H: 1.96, belt: 1.16, nose: 1.02, cab: [-2.45, -2.32, 1.0, 1.86], wb: 1.52, r: .34, doors: [-2.1, -.72, .5, 1.36], spokes: 6 },
 };
 
-function build(t) {
+export function build(t) {
   const { L, W, H, belt, nose, cab: [c0, c1, c2, c3], wb, r: R } = t, h = L / 2, sheet = () => ({ p: [], i: [] }), paint = sheet(), glass = sheet(), trim = sheet();
   const round = (z, len) => { const q = Math.max(0, (Math.abs(z) - (h - len)) / len); return 1 - Math.sqrt(Math.max(0, 1 - q * q)); };
   const line = curve([[-h, belt - .07], [-h + .2, belt - .01], [c0 + .15, belt], [c3 - .05, belt - .005], [c3 + .25, belt - .04], [h - .3, nose + .035], [h, nose]]);
@@ -58,7 +58,7 @@ function build(t) {
 }
 
 // Lamps, grille, bumpers, shut lines and dirt are drawn into the bodywork, so they follow its curves.
-function paintMaterial({ L, W, belt, nose, cab: [, , , c3], wb, r: R, doors }) {
+export function paintMaterial({ L, W, belt, nose, cab: [, , , c3], wb, r: R, doors }) {
   const m = new THREE.MeshPhysicalNodeMaterial({ clearcoat: 1, clearcoatRoughness: .05, side: THREE.DoubleSide }), h = L / 2, p = positionGeometry, s = p.x.abs(), y = p.y, z = p.z;
   const above = (v, a, e = .004) => smoothstep(float(a).sub(e), float(a).add(e), v), band = (v, a, b, e) => above(v, a, e).mul(above(v, b, e).oneMinus()), gap = (d, w = .0035) => smoothstep(float(w), float(w).add(max(fwidth(d), .002)), d.abs()).oneMinus();
   const f = float(h).sub(z), b = z.add(h), head = band(y, f.mul(.1).add(nose - .245), f.mul(.17).add(nose - .125)).mul(above(z, h - .5)).mul(above(s, W / 2 - .56)).mul(above(y, nose - .02).oneMinus());
@@ -82,7 +82,7 @@ function plates() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; const m = new THREE.MeshStandardNodeMaterial({ roughness: .45 }), n = attribute('tint', 'vec3').x; m.colorNode = texture(t, uv().add(vec2(n.mod(2), float(7).sub(floor(n.div(2))))).div(vec2(2, 8))).rgb.mul(.8); return isStill(m);
 }
 
-const PAINT = ['#0b0c0e', '#0b0c0e', '#17191c', '#b9bdbf', '#7e8386', '#e4e4df', '#e4e4df', '#1a2940', '#5a1417', '#3e4448', '#26352e', '#a4a8a9', '#2b5078', '#a89a7c', '#8b1b16'];
+export const PAINT = ['#0b0c0e', '#0b0c0e', '#17191c', '#b9bdbf', '#7e8386', '#e4e4df', '#e4e4df', '#1a2940', '#5a1417', '#3e4448', '#26352e', '#a4a8a9', '#2b5078', '#a89a7c', '#8b1b16'];
 export function buildCars(world, ground, scene, F, lines) {
   const spots = [], stops = world.nodes.filter(n => n.t.highway === 'crossing' || n.t.highway === 'traffic_signals').map(n => n.p), plat = world.ways.filter(w => w.t.railway === 'platform' && !w.t.level).flatMap(w => w.p), r = rng('parken');
   // junctions: points shared by streets that run in clearly different directions
