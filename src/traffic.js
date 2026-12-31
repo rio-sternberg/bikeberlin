@@ -45,7 +45,7 @@ export function buildTraffic({ world, ground, scene, F, people, lamps }) {
 
   // ---- cyclists: people who sit on a bike
   const bikes = [], bg = parkedBike('#23282b'), bn = 20, bby = new THREE.InstancedBufferAttribute(new Float32Array(bn * 4), 4), bm = moving(kitMaterial(), attribute('by', 'vec4').xyz); bg.setAttribute('by', bby); const bikeMesh = instanced(bg, bm, bn); bikeMesh.castShadow = bikeMesh.receiveShadow = true; bikeMesh.frustumCulled = false; scene.add(bikeMesh);
-  const lanesB = pickRoutes(bn, true); lanesB.forEach((R, i) => { const p = people.add({ v: [0, 2, 3, 4, 1][i % 5], hip: 1.02, knee: 1.02, arm: .66, elbow: .3, amp: .72, ride: 1 }); bikes.push({ kind: 'bike', R, s: r() * R.len * .9, v: 4, top: 4.2 + r() * 2.2, hl: .9, hw: .32, p, wait: 0 }); });
+  const lanesB = pickRoutes(bn, true); lanesB.forEach((R, i) => { const p = people.add({ v: [7, 1, 10, 2, 8, 4, 11, 0][i % 8], amp: .72, ride: 1 }); bikes.push({ kind: 'bike', R, s: r() * R.len * .9, v: 4, top: 4.2 + r() * 2.2, hl: .9, hw: .32, p, wait: 0 }); });
 
   // ---- trams: seven short sections that follow each other round the bends
   const SEC = [5.6, 5.9, 5.9, 5.9, 5.6], W = 2.4, H = 3.45, spec = i => ({ L: SEC[i] - .28, W, H, floor: .28, win: [1.05, 2.55], tram: true, doors: i % 2 ? [-1.2, 1.4] : i === 0 ? [-.9] : i === 4 ? [.9] : [0], cabF: i === 0 ? 2.1 : 0, cabB: i === 4 ? 2.1 : 0, pitch: 1.45 }), shells = SEC.map((_, i) => railShell(spec(i))), under = kitMaterial();

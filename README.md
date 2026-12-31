@@ -13,7 +13,7 @@ Ride a bike through Berlin, right in your browser.
 ## What is real and what is made up
 
 - **From open data:** building shapes and heights, streets, tram tracks, bike lanes, the position, species and size of the trees, and what kind of shop stands where
-- **Invented:** façade details, shop names, people, cars, and the blocks on the horizon
+- **Invented:** façade details, shop names, cars, who walks where, and the blocks on the horizon
 
 ## Plan
 

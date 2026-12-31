@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --port 5199 --strictPort",
     "build": "vite build",
-    "data": "./scripts/fetch_data.sh && python3 scripts/build_world.py && python3 scripts/build_shops.py"
+    "data": "./scripts/fetch_data.sh && python3 scripts/build_world.py && python3 scripts/build_shops.py",
+    "people": "./scripts/fetch_people.sh && node scripts/build_people.mjs"
   },
   "dependencies": {
     "three": "^0.188.0"

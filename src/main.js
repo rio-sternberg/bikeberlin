@@ -12,6 +12,7 @@ import { buildTrees } from './trees.js';
 import { buildCars } from './cars.js';
 import { buildFurniture } from './furniture.js';
 import { isStill, trackCamera, updatePools } from './kit.js';
+import { loadFigures } from './figures.js';
 import { buildPeople } from './people.js';
 import { buildTraffic } from './traffic.js';
 import { buildBerlin } from './berlin.js';
@@ -112,7 +113,7 @@ function setTime(i) {
   if (!envs[i]) { skyScene.add(sky, dome); envs[i] = pmrem.fromScene(skyScene).texture; } scene.add(sky, dome); scene.environment = envs[i]; scene.environmentIntensity = t.env; scene.fog.color.set(t.fog); scene.fog.density = t.thick; sun.color.set(t.sun); sun.intensity = t.power; night.value = t.night; sunWay.value.copy(sunDir); renderer.toneMappingExposure = t.expo; sunAt(ride?.state.x ?? camera.position.x, ride?.state.y ?? -camera.position.z);
 }
 bar(.28); await new Promise(r => setTimeout(r));
-const people = buildPeople({ world, ground, scene, F: field, lines, solids: [...trees.solid, ...furniture.solid, ...viaduct.solid], tables: furniture.tables, stops: furniture.stops });
+const people = buildPeople({ figures: await loadFigures(), world, ground, scene, F: field, lines, solids: [...trees.solid, ...furniture.solid, ...viaduct.solid], tables: furniture.tables, stops: furniture.stops });
 const traffic = buildTraffic({ world, ground, scene, F: field, people, lamps: furniture.lamps });
 people.fleet = traffic.all;
 const birds = buildBirds({ ground, F: field, scene, solids: [...trees.solid, ...furniture.solid, ...viaduct.solid], places: [...furniture.tables.filter((t, i) => i % 23 === 4).map(([x, , z]) => [x + 1.6, -z + 1.2]), [-41, -92], [-9, -34], [-6, -118], [6, 40], [-70, -131]].filter(([x, y]) => field.wallAt(x, y) > .9 && field.roadAt(x, y) > .3).slice(0, 11) });

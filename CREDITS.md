@@ -6,6 +6,8 @@
 
 **Textures:** [ambientCG](https://ambientcg.com) by Lennart Demes, CC0 1.0: Asphalt022, Asphalt031, Bark001, Bricks059, Concrete034, Granite002A, Ground037, LeafSet014, PaintedMetal006, PaintedPlaster017, PavingStones070, PavingStones150, Plaster001, RoofingTiles006, RoofingTiles013A, ScatteredLeaves001. Resized.
 
+**People:** twelve avatars and ten movements from [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), © 2020 Microsoft, MIT ([licence](public/people/LICENSE.md)). Simplified, resized and recoloured; the cycling movement is our own.
+
 **Engine:** [three.js](https://threejs.org), MIT.
 
 All shop names are invented.
