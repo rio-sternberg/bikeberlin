@@ -12,6 +12,7 @@ import { buildTrees } from './trees.js';
 import { buildCars } from './cars.js';
 import { buildFurniture } from './furniture.js';
 import { trackCamera, updatePools } from './kit.js';
+import { buildPeople } from './people.js';
 import { makeRide } from './ride.js';
 
 const renderer = new THREE.WebGPURenderer({ antialias: false });
@@ -82,10 +83,11 @@ function sunAt(x, y) {
   const t = new THREE.Vector3(x, 0, -y), u = Math.round(t.dot(sx) / texel) * texel, v = Math.round(t.dot(sy) / texel) * texel;
   sun.target.position.copy(sx).multiplyScalar(u).addScaledVector(sy, v).addScaledVector(sunDir, t.dot(sunDir)); sun.position.copy(sun.target.position).addScaledVector(sunDir, 350);
 }
+const people = buildPeople({ world, ground, scene, F: field, lines, solids: [...trees.solid, ...furniture.solid, ...viaduct.solid], tables: furniture.tables, stops: furniture.stops });
 const query = new URLSearchParams(location.search), still = query.has('view') || query.has('bench');
-const ride = still ? null : makeRide({ world, ground, scene, camera, F: field, sunAt, solids: { cars: cars.solid, round: [...trees.solid, ...furniture.solid, ...viaduct.solid] } });
+const ride = still ? null : makeRide({ world, ground, scene, camera, F: field, sunAt, people, solids: { cars: cars.solid, round: [...trees.solid, ...furniture.solid, ...viaduct.solid] } });
 if (still) view(query.get('view'));
-window.__bb = { houses: houses.stats, viaduct, ride, trees, cars, furniture, view, renderer, scene, camera, sun, VIEWS };
+window.__bb = { houses: houses.stats, viaduct, ride, people, trees, cars, furniture, view, renderer, scene, camera, sun, VIEWS };
 document.getElementById('msg').remove();
 // Contact shadows, temporal smoothing, a little glow and film contrast
 const pipeline = new THREE.RenderPipeline(renderer), main = pass(scene, camera);
@@ -102,7 +104,7 @@ const film = renderOutput(vec4(smooth.rgb.min(vec3(9)).add(glow.rgb).mul(vig), 1
 pipeline.outputColorTransform = false;
 pipeline.outputNode = vec4(saturation(mix(film.rgb, curve(film.rgb.clamp(0, 1)), .55), 1.14), 1);
 let then = 0;
-renderer.setAnimationLoop(t => { const dt = Math.min(.05, (t - then) / 1000); then = t; viaduct.update(t / 1000 + 20); ride?.step(dt); trackCamera(camera); houses.lod(camera); trees.lod(camera); updatePools(camera); pipeline.render(); });
+renderer.setAnimationLoop(t => { const dt = Math.min(.05, (t - then) / 1000); then = t; viaduct.update(t / 1000 + 20); ride?.step(dt); people.update(dt, t / 1000, camera); trackCamera(camera); houses.lod(camera); trees.lod(camera); updatePools(camera); pipeline.render(); });
 
 if (location.search.includes('bench')) setTimeout(async () => {
   for (const v of Object.keys(VIEWS)) { view(v); await new Promise(r => setTimeout(r, 1500)); const ts = []; await new Promise(r => { const g = t => { ts.push(t); ts.length < 120 && t - ts[0] < 6000 ? requestAnimationFrame(g) : r(); }; requestAnimationFrame(g); });

@@ -55,7 +55,7 @@ function makeRider() {
   return { root, update };
 }
 
-export function makeRide({ world, ground, scene, camera, F, solids, sunAt }) {
+export function makeRide({ world, ground, scene, camera, F, solids, sunAt, people }) {
   const rider = makeRider(); scene.add(rider.root);
   const s = { x: -94.6, y: -183.0, a: Math.atan2(118, 82), v: 0, steer: 0, lean: 0, crank: .6, roll: 0, h: 0, pitch: 0, first: true, yaw: 0, tilt: 0, bump: 0, hint: '' }, key = new Set();
   const road = (x, y) => ground(x, y) + (F.roadAt(x, y) > 0 ? KERB : 0); s.h = road(s.x, s.y);
@@ -92,6 +92,7 @@ export function makeRide({ world, ground, scene, camera, F, solids, sunAt }) {
   const hit = (x, y) => { // what the bike would run into, with the direction out of it
     for (const [cx, cy, a, l, w] of cars) { const dx = x - cx, dy = y - cy; if (dx * dx + dy * dy > 12) continue; const c = Math.cos(a), n = Math.sin(a), u = dx * c + dy * n, v = -dx * n + dy * c, pu = l + .3 - Math.abs(u), pv = w + .3 - Math.abs(v); if (pu > 0 && pv > 0) return pu < pv ? [c * Math.sign(u), n * Math.sign(u), pu] : [-n * Math.sign(v), c * Math.sign(v), pv]; }
     for (const [cx, cy, r] of round) { const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy); if (d < r + .3) return [dx / (d || 1), dy / (d || 1), r + .3 - d]; }
+    for (const [cx, cy, r, p] of people.near) { const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy); if (d < r + .3) { p.stop = 1.5; return [dx / (d || 1), dy / (d || 1), r + .3 - d]; } }
     const w = F.wallAt(x, y); if (w < .55) { const e = .5, gx = F.wallAt(x + e, y) - F.wallAt(x - e, y), gy = F.wallAt(x, y + e) - F.wallAt(x, y - e), l = Math.hypot(gx, gy) || 1; return [gx / l, gy / l, .55 - w]; }
     const d = Math.hypot(x, y); if (d > 300) return [-x / d, -y / d, d - 300]; return null;
   };

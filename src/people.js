@@ -1,0 +1,114 @@
+import * as THREE from 'three/webgpu';
+import { attribute, cos, float, fract, max, min, mix, mx_noise_float, normalGeometry, positionGeometry, sin, smoothstep, step, transformNormalToView, varying, vec2, vec3, vec4 } from 'three/tsl';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { cap, cut, ell, melt, sculpt, slab } from './sculpt.js';
+import { rng } from './facade.js';
+import { moving } from './kit.js';
+
+// Rest pose: 1.75 m tall, looking along +z. Slots decide who gets which colour.
+const SKIN = 0, HAIR = 1, TOP = 2, LEGS = 3, SHOE = 4, BAG = 5, LIGHT = 6;
+const HIP = .92, KNEE = .5, SHO = 1.43, ELB = 1.15;
+const VARIANTS = [
+  { w: 1.05, hip: .96, hair: 'short', top: 'jacket' }, { w: .88, hip: 1.04, hair: 'long', top: 'coat', bag: 'side' }, { w: 1.02, hip: .95, hair: 'short', top: 'hoodie', bag: 'pack' },
+  { w: .86, hip: 1.05, hair: 'bun', top: 'jacket', scarf: 1 }, { w: 1.04, hip: .98, hair: 'beanie', top: 'coat', scarf: 1 }, { w: .9, hip: 1.02, hair: 'long', top: 'hoodie', bag: 'tote' },
+];
+
+function body(v, fine) {
+  const out = [], q = fine ? 1 : 2.1, ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const add = (f, lo, hi, size, slot, bones) => { // bones(x, y, z) -> [side, upper weight, lower weight, arm?]
+    const g = sculpt(f, lo, hi, size * q), p = g.attributes.position, b = new Float32Array(p.count * 4), s = new Float32Array(p.count).fill(slot); for (let i = 0; i < p.count; i++) b.set(bones ? bones(p.getX(i), p.getY(i), p.getZ(i)) : [0, 0, 0, 0], i * 4);
+    g.setAttribute('bone', new THREE.BufferAttribute(b, 4)); g.setAttribute('slot', new THREE.BufferAttribute(s, 1)); out.push(g); };
+  const leg = (x, y) => [Math.sign(x) || 1, ss(HIP + .07, HIP - .1, y) * Math.min(1, Math.abs(x) / .035), ss(KNEE + .07, KNEE - .07, y), 0], arm = (x, y) => [Math.sign(x) || 1, 1, ss(ELB + .06, ELB - .06, y), 1], S = [-1, 1], w = v.w, hx = .09 * v.hip;
+  const fold = (f, a, k) => (x, y, z) => f(x, y, z) + (fine ? a * Math.sin(y * k + Math.sin(x * 31 + z * 17) * 1.7) * Math.sin(x * 23 - z * 29 + y * 9) : 0);
+
+  // trousers with a break over the shoe
+  add(fold(melt([ell([0, .95, -.005], [.158 * v.hip, .13, .112]), ell([0, .93, -.05], [.14 * v.hip, .11, .085]), ...S.flatMap(s => [cap([s * hx, .9, 0], [s * hx * 1.02, .52, .012], .082 * v.hip, .058), cap([s * hx * 1.02, .52, .012], [s * hx * 1.05, .1, -.012], .058, .05), ell([s * hx * 1.02, .36, -.028], [.05, .12, .05]), cap([s * hx * 1.05, .1, -.008], [s * hx * 1.05, .07, 0], .054, .056)])], .035), .0045, 62), [-.24, .02, -.2], [.24, 1.12, .2], .021, LEGS, leg);
+  // shoes
+  for (const s of S) add(cut(melt([ell([s * hx * 1.08, .045, .085], [.044, .042, .09]), ell([s * hx * 1.05, .055, -.02], [.041, .055, .062]), slab([s * hx * 1.07, .014, .045], [.043, .014, .125], .012)], .02), (x, y) => y - .001), [s * hx * 1.07 - .07, -.02, -.12], [s * hx * 1.07 + .07, .13, .21], .013, SHOE, () => [s, 1, 1, 0]);
+
+  // upper body and sleeves in one piece
+  const coat = v.top === 'coat', low = coat ? .62 : .87, thick = v.top === 'hoodie' ? .008 : 0;
+  const torso = [ell([0, 1.3, -.005], [.172 * w + thick, .185, .118 + thick]), ell([0, 1.1, 0], [.145 * w + thick, .2, .108 + thick]), cap([-.13 * w, 1.425, -.015], [.13 * w, 1.425, -.015], .062), ell([0, 1.47, -.01], [.085, .05, .07]), ell([0, .98, -.005], [.158 * v.hip + thick, .115, .118 + thick])];
+  if (coat) torso.push(cap([0, 1.0, -.005], [0, .66, 0], .13, .172, 1.12, .92)); if (v.top === 'hoodie') torso.push(ell([0, 1.475, -.085], [.105, .065, .06]), ell([0, .915, 0], [.155 * v.hip, .04, .118]));
+  if (w < .95) torso.push(ell([-.062, 1.29, .075], [.062, .062, .055]), ell([.062, 1.29, .075], [.062, .062, .055]));
+  const TX = .175 * w, sleeves = S.flatMap(s => [cap([s * TX, SHO, -.012], [s * (TX + .042), ELB, -.02], .06, .047), cap([s * (TX + .042), ELB, -.02], [s * (TX + .062), .9, .02], .047, .036)]);
+  const tf = melt(torso, .06), sf = melt(sleeves, .03);
+  let jacket = melt([tf, sf], .028); if (fine) { jacket = cut(jacket, slab([0, 1.1, .16], [.0035, .42, .06], .001), .008); jacket = cut(jacket, melt([ell([0, 1.53, .03], [.056, .05, .062])], .01), .008); }
+  add(cut(fold(jacket, .0055, 48), (x, y) => y - low, .012), [-.34, low - .05, -.22], [.34, 1.58, .22], .021, TOP, (x, y, z) => { const a = Math.max(0, Math.min(1, .5 + (tf(x, y, z) - sf(x, y, z)) / .07)); if (a > .02) { const b = arm(x, y); b[1] = a; b[2] *= a; return b; } if (coat && y < HIP) { const b = leg(x, y); b[1] *= .55; b[2] = 0; return b; } return [0, 0, 0, 0]; });
+  // hands
+  for (const s of S) { const X = s * (TX + .064); add(melt([ell([X, .855, .028], [.021, .043, .034]), ...[0, 1, 2, 3].map(i => cap([X, .825, .008 + i * .0145], [X - s * .012, .772 + Math.abs(i - 1.4) * .007, .014 + i * .0135], .0085, .007)), cap([X, .872, .052], [X - s * .006, .822, .068], .0095, .008)], .008), [X - .05, .75, -.03], [X + .05, .92, .09], .0085, SKIN, () => [s, 1, 1, 1]); }
+
+  // head: skull, jaw, brow, nose, lips, ears, eye sockets
+  const n = (y, z) => [0, y, z], head = cut(cut(melt([ell(n(1.665, .002), [.076, .092, .094]), ell(n(1.607, .03), [.055, .052, .056]), ell(n(1.572, .054), [.026, .018, .022]), cap(n(1.685, .083), n(1.637, .107), .011, .0135), ell(n(1.6335, .1), [.019, .009, .012]), ell(n(1.604, .083), [.024, .0075, .012]), ell(n(1.594, .081), [.02, .007, .012]), ell(n(1.694, .078), [.05, .011, .016]), cap(n(1.43, -.02), n(1.59, -.012), .053, .049), ...S.flatMap(s => [ell([s * .077, 1.65, -.004], [.011, .031, .019]), ell([s * .038, 1.638, .06], [.026, .02, .024])])], .018), ell([.032, 1.672, .101], [.0165, .0095, .014]), .012), ell([-.032, 1.672, .101], [.0165, .0095, .014]), .012);
+  add(head, [-.11, 1.42, -.12], [.11, 1.78, .14], .0105, SKIN);
+  if (fine) { for (const s of S) { add(ell([s * .032, 1.671, .083], [.0135, .0125, .0125]), [s * .032 - .02, 1.65, .065], [s * .032 + .02, 1.69, .1], .0055, LIGHT); add(ell([s * .032, 1.671, .0925], [.0062, .0062, .0045]), [s * .032 - .012, 1.66, .083], [s * .032 + .012, 1.682, .1], .0034, HAIR); add(cap([s * .016, 1.693, .0985], [s * .048, 1.695, .083], .0042, .003), [s * .032 - .026, 1.68, .068], [s * .032 + .026, 1.706, .11], .0045, HAIR); } }
+  const face = ell([0, 1.632, .098], [.062, .072, .062]), lock = (f, a = .004) => (x, y, z) => f(x, y, z) + (fine ? a * Math.sin(x * 190 + Math.sin(y * 40) * 2) * Math.sin(z * 90 + y * 30) : 0);
+  const hair = { short: [ell([0, 1.69, -.012], [.086, .087, .101])], bun: [ell([0, 1.686, -.012], [.085, .089, .102]), ell([0, 1.735, -.105], [.04, .038, .038])], long: [ell([0, 1.684, -.01], [.088, .092, .104]), cap([0, 1.66, -.055], [0, 1.44, -.075], .072, .06, 1.15, .62), ...S.map(s => cap([s * .068, 1.66, .005], [s * .075, 1.45, .01], .03, .02))], beanie: [ell([0, 1.655, -.03], [.081, .075, .085])] }[v.hair];
+  add(cut(lock(melt(hair, .03)), v.hair === 'beanie' ? (x, y) => 1.7 - y : face, .012), [-.13, 1.36, -.17], [.13, 1.81, .13], .0125, HAIR);
+  if (v.hair === 'beanie') add(cut(lock(melt([ell([0, 1.72, -.008], [.092, .088, .107]), cap([0, 1.697, -.008], [0, 1.712, -.008], .093, .093, 1, 1.14)], .02), .0025), (x, y) => y - 1.682, .008), [-.13, 1.65, -.14], [.13, 1.84, .13], .0125, BAG);
+  if (v.scarf) { const R = (x, y, z) => { const a = Math.hypot(x, (z + .005) * .92) - .068; return Math.hypot(a, (y - 1.5 - z * -.25) * .7) - .033 + (fine ? .005 * Math.sin(Math.atan2(x, z) * 7 + y * 60) : 0); }; add(melt([R, cap([.03, 1.47, .095], [.045, 1.24, .125], .03, .036, 1, .5)], .025), [-.15, 1.18, -.13], [.15, 1.6, .18], .015, BAG); }
+  if (v.bag === 'pack') { add(melt([slab([0, 1.24, -.19], [.14, .2, .068], .05), slab([0, 1.14, -.255], [.105, .085, .025], .022)], .015), [-.18, .98, -.31], [.18, 1.48, -.08], .021, BAG); for (const s of S) add(melt([cap([s * .1, 1.44, -.13], [s * .105, 1.488, -.03], .014), cap([s * .105, 1.488, -.03], [s * .112, 1.4, .095], .014), cap([s * .112, 1.4, .095], [s * .14, 1.15, .06], .013)], .012), [s * .12 - .06, 1.1, -.17], [s * .12 + .06, 1.52, .14], .0135, BAG); }
+  if (v.bag === 'side') { add(slab([.235, .9, .0], [.045, .1, .125], .022), [.16, .76, -.16], [.32, 1.04, .16], .018, BAG); add(melt([cap([.215, .98, .02], [-.02, 1.3, .135], .009), cap([-.02, 1.3, .135], [-.11, 1.488, .0], .009), cap([-.11, 1.488, 0], [.05, 1.25, -.13], .009), cap([.05, 1.25, -.13], [.215, .98, -.03], .009)], .008), [-.15, .94, -.17], [.27, 1.52, .17], .0125, BAG); }
+  if (v.bag === 'tote') add(slab([-.265, .93, .0], [.022, .17, .16], .016), [-.33, .72, -.2], [-.21, 1.14, .2], .018, LIGHT);
+  return mergeGeometries(out);
+}
+
+const COL = l => l.map(c => new THREE.Color(c)), TOPS = COL(['#1b1d21', '#22304a', '#3d4a3a', '#6b2c2a', '#7a6a4e', '#4a4d52', '#8a8f92', '#2c4a4a', '#a8772e', '#14171a', '#5b4a68', '#b9ab90']), PANTS = COL(['#1d2738', '#2b3a55', '#16181b', '#3c3f42', '#5a5040', '#24262a', '#6d7a8c']);
+
+// Walks, stands and sits happen on the graphics card: every vertex knows its joint, every person their pose.
+function material() {
+  const m = new THREE.MeshStandardNodeMaterial(), A = attribute('iA', 'vec4'), B = attribute('iB', 'vec4'), C = attribute('iC', 'vec4'), D = attribute('iD', 'vec4'), E = attribute('iE', 'vec4'), bone = attribute('bone', 'vec4'), slot = attribute('slot', 'float');
+  const side = bone.x, isArm = bone.w, ph = B.x.add(step(side, 0).mul(Math.PI)).add(isArm.mul(Math.PI)), amp = B.y, sw = sin(ph);
+  const upper = mix(B.z.add(sw.mul(amp).mul(.44)).add(amp.mul(.05)), C.x.add(sw.mul(amp).mul(.42)), isArm).negate(), flex = B.w.add(amp.mul(max(cos(ph.add(.35)), 0).pow(1.4).mul(.95).add(.1))), lower = mix(flex, C.y.add(amp.mul(sw.mul(.5).add(.5)).mul(.4)).negate(), isArm);
+  const rot = (p, y0, a) => { const y = p.y.sub(y0), c = cos(a), s = sin(a); return vec3(p.x, y.mul(c).sub(p.z.mul(s)).add(y0), y.mul(s).add(p.z.mul(c))); }, spin = (n, a) => { const c = cos(a), s = sin(a); return vec3(n.x, n.y.mul(c).sub(n.z.mul(s)), n.y.mul(s).add(n.z.mul(c))); };
+  const a2 = lower.mul(bone.z), a1 = upper.mul(bone.y); let p = rot(positionGeometry, mix(float(KNEE), float(ELB), isArm), a2); p = rot(p, mix(float(HIP), float(SHO), isArm), a1); let n = spin(normalGeometry, a2.add(a1));
+  const sway = sin(B.x).mul(amp); p = vec3(p.x.add(sway.mul(.018).mul(smoothstep(0, 1, p.y))), p.y.add(cos(B.x.mul(2)).mul(amp).mul(.018)).sub(amp.mul(.022)), p.z.add(amp.mul(.05).mul(smoothstep(.9, 1.7, p.y))));
+  const tw = sway.mul(.09).mul(smoothstep(1.0, 1.4, positionGeometry.y)).add(C.w.mul(smoothstep(1.48, 1.56, positionGeometry.y))), turn = v => { const c = cos(tw), s = sin(tw); return vec3(v.x.mul(c).add(v.z.mul(s)), v.y, v.z.mul(c).sub(v.x.mul(s))); }; p = turn(p).mul(C.z); n = turn(n);
+  const c = cos(A.w), s = sin(A.w), out = v => vec3(v.x.mul(c).add(v.z.mul(s)), v.y, v.z.mul(c).sub(v.x.mul(s))); m.positionNode = out(p).add(A.xyz); m.normalNode = transformNormalToView(varying(out(n))).normalize();
+  const id = varying(slot), is = k => step(id.sub(k).abs(), .5), g = positionGeometry, weave = mx_noise_float(g.mul(330)).mul(.09), wear = mx_noise_float(g.mul(vec3(11, 5, 11))).mul(.16), sk = D.w, hr = E.w;
+  const skin = mix(mix(vec3(.62, .4, .29), vec3(.4, .235, .15), smoothstep(.45, .7, sk)), vec3(.16, .085, .055), smoothstep(.78, .92, sk)).mul(mx_noise_float(g.mul(60)).mul(.05).add(1)), lips = smoothstep(.016, .006, vec2(g.x.mul(.55), g.y.sub(1.6)).length()).mul(step(.07, g.z)).mul(is(SKIN));
+  const hair = mix(mix(vec3(.025, .017, .012), vec3(.1, .055, .028), smoothstep(.3, .5, hr)), mix(vec3(.38, .25, .11), vec3(.42, .41, .4), step(.85, hr)), smoothstep(.62, .68, hr)).mul(mx_noise_float(g.mul(vec3(260, 30, 260))).mul(.35).add(1));
+  const cloth = weave.add(wear).add(1), shoe = mix(vec3(.02), vec3(.6, .58, .54), step(.6, fract(sk.mul(17)))), bag = mix(vec3(.05, .06, .07), mix(vec3(.3, .12, .05), vec3(.08, .16, .16), step(.5, fract(hr.mul(13)))), step(.35, fract(hr.mul(7))));
+  m.colorNode = mix(skin, vec3(.36, .12, .1), lips.mul(.6)).mul(is(SKIN)).add(hair.mul(is(HAIR))).add(D.xyz.mul(cloth).mul(is(TOP))).add(E.xyz.mul(cloth).mul(is(LEGS))).add(shoe.mul(is(SHOE))).add(bag.mul(cloth).mul(is(BAG))).add(vec3(.66, .63, .57).mul(is(LIGHT)));
+  m.roughnessNode = mix(float(.92), float(.55), max(is(SKIN), is(HAIR))); return moving(m, vec3(s, 0, c).mul(attribute('iF', 'float')));
+}
+
+const FL = 21; // numbers per person on the card
+export function buildPeople({ world, ground, scene, F, lines, solids, tables, stops }) {
+  const mat = material(), r = rng('leute'), kerb = (x, y) => ground(x, y) + (F.roadAt(x, y) > 0 ? .13 : 0), folk = [];
+  const mesh = VARIANTS.map(v => [true, false].map(fine => { const g0 = body(v, fine), g = new THREE.InstancedBufferGeometry(); g.index = g0.index; for (const k in g0.attributes) g.setAttribute(k, g0.attributes[k]); const N = fine ? 24 : 150, b = new THREE.InstancedInterleavedBuffer(new Float32Array(N * FL), FL); b.setUsage(THREE.DynamicDrawUsage); ['iA', 'iB', 'iC', 'iD', 'iE'].forEach((k, i) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(b, 4, i * 4))); g.setAttribute('iF', new THREE.InterleavedBufferAttribute(b, 1, 20)); g.instanceCount = 0; const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.visible = false; scene.add(m); return { m, g, b, N, n: 0 }; }));
+  const person = o => { const v = o.v ?? r() * VARIANTS.length | 0, t = TOPS[r() * TOPS.length | 0], p = PANTS[r() * PANTS.length | 0], sk = r(), hr = r() ** 1.3; folk.push({ x: 0, y: 0, h: 0, a: 0, phase: r() * 6.28, amp: 0, hip: 0, knee: 0, arm: .02, elbow: .18, look: 0, move: 0, scale: (VARIANTS[v].w < .95 ? .95 : 1.02) * (.96 + r() * .08), ...o, v, col: [t.r, t.g, t.b, sk], leg: [p.r, p.g, p.b, hr], seed: r() * 100 }); };
+
+  // walkers: lanes along the pavement, bent around whatever stands there
+  const far = (x, y, d) => solids.every(([a, b, q]) => Math.hypot(a - x, b - y) > q + d), lanes = [];
+  for (const l of lines) for (const base of [2.3, 3.5]) {
+    let run = []; const flush = () => { if (run.length > 45) { for (let k = 0; k < 3; k++) run = run.map((p, i) => i && i < run.length - 1 ? [0, 1].map(c => (run[i - 1][c] + p[c] * 2 + run[i + 1][c]) / 4) : p); lanes.push(run); } run = []; };
+    for (let i = 1; i < l.length - 1; i++) { const dx = l[i + 1][0] - l[i - 1][0], dy = l[i + 1][1] - l[i - 1][1], k = Math.hypot(dx, dy) || 1, nx = dy / k, ny = -dx / k; let best = null; for (const o of [0, .45, -.45, .9, -.9, 1.35]) { const d = base + o, x = l[i][0] + nx * d, y = l[i][1] + ny * d, e = F.roadAt(x, y); if (Math.abs(e - d) < .4 && F.wallAt(x, y) > .75 && Math.hypot(x, y) < 300 && far(x, y, .32)) { best = [x, y]; break; } } if (!best || (run.length && Math.hypot(best[0] - run.at(-1)[0], best[1] - run.at(-1)[1]) > 1.5)) flush(); if (best) run.push(best); }
+    flush();
+  }
+  for (const L of lanes) { L.acc = [0]; for (let i = 1; i < L.length; i++) L.acc.push(L.acc[i - 1] + Math.hypot(L[i][0] - L[i - 1][0], L[i][1] - L[i - 1][1])); }
+  for (const L of lanes) { const len = L.acc.at(-1), busy = Math.hypot(L[0][0], L[0][1]) < 190 ? 13 : 24; for (let s = r() * busy; s < len; s += busy * (.35 + r() * 1.5)) { const dir = r() < .5 ? 1 : -1, pair = r() < .28, sp = 1.05 + r() * .55; for (let k = 0; k <= (pair ? 1 : 0); k++) person({ L, s, dir, sp, side: pair ? (k ? .32 : -.32) : (r() - .5) * .5, elbow: r() < .14 ? 1.75 : .16 + r() * .2, phone: 0, look: pair ? (k ? .45 : -.45) * dir : 0 }); } }
+  // guests at the café tables
+  for (const [x, h, z, a] of tables) for (const s of [-1, 1]) if (r() < .33) { const X = x + Math.cos(a) * s * .58, Z = z - Math.sin(a) * s * .58; person({ v: [0, 2, 3, 5][r() * 4 | 0], x: X, y: -Z, h: h - .385, a: Math.atan2(-s * Math.cos(a), s * Math.sin(a)), hip: 1.47, knee: 1.42 + r() * .2, arm: .45 + r() * .35, elbow: .85 + r() * .7, idle: 1, sit: 1 }); }
+  // people waiting at tram stops and lights
+  for (const [x, y, n, d] of stops) for (let i = 0; i < n; i++) for (let t = 0; t < 12; t++) { const a = r() * 6.28, q = .8 + r() * d, X = x + Math.cos(a) * q, Y = y + Math.sin(a) * q; if (F.roadAt(X, Y) < .6 || F.wallAt(X, Y) < .6 || !far(X, Y, .3) || folk.some(p => Math.hypot(p.x - X, p.y - Y) < .55)) continue; const ph = r() < .4; person({ x: X, y: Y, h: kerb(X, Y), a: r() * 6.28, arm: ph ? .4 : .03, elbow: ph ? 1.75 : .2, idle: 1, stand: 1 }); break; }
+
+  const at = (p, dt) => { // move along the lane, turn round at its end
+    const { L } = p, len = L.acc.at(-1); p.s += p.dir * p.sp * dt; if (p.s < .5 || p.s > len - .5) { p.dir *= -1; p.s = Math.max(.5, Math.min(len - .5, p.s)); }
+    let i = p.i ?? 1; while (i < L.length - 1 && L.acc[i] < p.s) i++; while (i > 1 && L.acc[i - 1] > p.s) i--; p.i = i; const t = (p.s - L.acc[i - 1]) / (L.acc[i] - L.acc[i - 1] || 1), A = L[i - 1], B = L[i], j = Math.min(L.length - 1, i + 2), k = Math.max(0, i - 3), dx = L[j][0] - L[k][0], dy = L[j][1] - L[k][1], q = Math.hypot(dx, dy) || 1;
+    p.x = A[0] + (B[0] - A[0]) * t - dy / q * p.side; p.y = A[1] + (B[1] - A[1]) * t + dx / q * p.side; const want = Math.atan2(dy * p.dir, dx * p.dir) + Math.PI / 2, d = Math.atan2(Math.sin(want - p.a), Math.cos(want - p.a)); p.a += d * Math.min(1, dt * 5); p.phase += p.sp * dt * 4.5 / p.scale; p.h = kerb(p.x, p.y); p.amp = .75 + (p.sp - 1.05) * .45; p.move = p.sp * dt;
+  };
+  for (const p of folk) if (p.L) { at(p, 0); p.a = Math.atan2(p.L[Math.min(p.L.length - 1, p.i + 2)][1] - p.y, p.L[Math.min(p.L.length - 1, p.i + 2)][0] - p.x) + Math.PI / 2 + (p.dir < 0 ? Math.PI : 0); }
+  const look = new THREE.Vector3(), near = [];
+  const update = (dt, now, cam) => {
+    cam.getWorldDirection(look); const l = Math.hypot(look.x, look.z) || 1, lx = look.x / l, lz = look.z / l, e = cam.position; near.length = 0; for (const v of mesh) for (const q of v) q.n = 0;
+    for (const p of folk) {
+      if (p.L) { const wait = p.stop > 0; if (wait) { p.stop -= dt; p.amp *= .9; p.move = 0; } else at(p, dt); }
+      const dx = p.x - e.x, dz = -p.y - e.z, d = Math.hypot(dx, dz); if (d < 6) near.push([p.x, p.y, .24, p]); if (d > 130 || (d > 14 && dx * lx + dz * lz < d * .45)) continue;
+      const q = mesh[p.v][d < 17 && mesh[p.v][0].n < mesh[p.v][0].N ? 0 : 1]; if (q.n >= q.N) continue; const o = q.n++ * FL, b = q.b.array, t = now + p.seed, sway = p.idle ? Math.sin(t * .7) * .02 : 0;
+      b[o] = p.x; b[o + 1] = p.h; b[o + 2] = -p.y; b[o + 3] = p.a + sway; b[o + 4] = p.phase; b[o + 5] = p.amp; b[o + 6] = p.hip; b[o + 7] = p.knee; b[o + 8] = p.arm + (p.sit ? Math.max(0, Math.sin(t * .5)) ** 8 * .35 : sway); b[o + 9] = p.elbow + (p.sit ? Math.max(0, Math.sin(t * .5)) ** 8 * .7 : 0); b[o + 10] = p.scale; b[o + 11] = p.look + (p.idle ? Math.sin(t * .31) * .5 : Math.sin(t * .4) * .18); b.set(p.col, o + 12); b.set(p.leg, o + 16); b[o + 20] = p.move;
+    }
+    for (const v of mesh) for (const q of v) { q.g.instanceCount = q.n; q.m.visible = q.n > 0; if (q.n) { q.b.clearUpdateRanges(); q.b.addUpdateRange(0, q.n * FL); q.b.needsUpdate = true; } }
+  };
+  return { update, near, folk, lanes, count: { gehend: folk.filter(p => p.L).length, sitzend: folk.filter(p => p.sit).length, wartend: folk.filter(p => p.stand).length }, tris: mesh.map(v => v.map(q => q.g.index.count / 3)) };
+}

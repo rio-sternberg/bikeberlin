@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, mrt, positionWorld, smoothstep, uniform, vec4 } from 'three/tsl';
+import { attribute, mrt, positionWorld, smoothstep, uniform, varying, vec4 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -9,6 +9,8 @@ const UP = V(0, 1, 0);
 const nowVP = uniform(new THREE.Matrix4()), lastVP = uniform(new THREE.Matrix4());
 const ndc = m => { const p = m.mul(vec4(positionWorld, 1)); return p.xy.div(p.w); };
 const still = mrt({ velocity: ndc(nowVP).sub(ndc(lastVP)) });
+// Same for things that walk or drive on their own: step is how far they came since the last frame.
+export function moving(m, by) { const now = nowVP.mul(vec4(positionWorld, 1)), was = lastVP.mul(vec4(positionWorld.sub(varying(by)), 1)); m.mrtNode = mrt({ velocity: now.xy.div(now.w).sub(was.xy.div(was.w)) }); return m; }
 export const isStill = m => { m.mrtNode = still; return m; };
 export function trackCamera(cam) { cam.updateMatrixWorld(); lastVP.value.copy(nowVP.value); nowVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); }
 

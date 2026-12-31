@@ -45,5 +45,5 @@ export function buildFurniture(world, ground, scene, F) {
   { const k = new Kit(); k.q = .5; k.lathe([[0, 0], [.2, 0], [.18, .03], [.02, .05], [.02, .71], [.33, .72], [.33, .745], [0, .75]], '#33302c'); for (const s of [-1, 1]) { const x = s * .56; k.box(.4, .03, .4, x, .45, 0, '#8a5a34'); for (const a of [-.17, .17]) for (const b of [-.17, .17]) k.tube(V(x + a, 0, b), V(x + a, .45, b), .012, DARK); for (let i = 0; i < 3; i++) k.box(.02, .06, .4, x + s * .2, .6 + i * .11, 0, '#8a5a34'); for (const b of [-.18, .18]) k.tube(V(x + s * .19, .45, b), V(x + s * .21, .88, b), .012, DARK); } k.ball(.1, .79, .05, .035, '#f1ece0').ball(-.12, .78, -.08, .03, '#f1ece0'); K.tisch = k.done(); }
   for (const k in on) scatter(scene, K[k], mat, on[k], { tisch: 90, buegel: 90, poller: 90, bank: 120, lampe: 320, ampel: 260 }[k] ?? 160);
   ['#1f4e79', '#8c1d18', '#1d1f21', '#5d7a66'].forEach((c, i) => scatter(scene, parkedBike(c), mat, bikes[i], 95));
-  return { solid, count: { ...Object.fromEntries(Object.entries(on).map(([k, l]) => [k, l.length])), raeder: bikes.flat().length } };
+  return { solid, tables: on.tisch, stops: [...on.halte.map(([x, , z]) => [x, -z, 5, 5]), ...on.ampel.map(([x, , z], i) => [x, -z, i % 3 ? 0 : 2, 1.6])], count: { ...Object.fromEntries(Object.entries(on).map(([k, l]) => [k, l.length])), raeder: bikes.flat().length } };
 }
