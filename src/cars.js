@@ -103,8 +103,8 @@ function plates() {
 }
 
 export const PAINT = ['#0b0c0e', '#0b0c0e', '#17191c', '#b9bdbf', '#7e8386', '#e4e4df', '#e4e4df', '#1a2940', '#5a1417', '#3e4448', '#26352e', '#a4a8a9', '#2b5078', '#a89a7c', '#8b1b16'];
-export function buildCars(world, ground, scene, F, lines) {
-  const spots = [], stops = world.nodes.filter(n => n.t.highway === 'crossing' || n.t.highway === 'traffic_signals').map(n => n.p), plat = world.ways.filter(w => w.t.railway === 'platform' && !w.t.level).flatMap(w => w.p), r = rng('parken');
+export function parkData(world, ground, F, lines) {
+  const spots = [], stops = world.nodes.filter(n => n.t.highway === 'crossing' || n.t.highway === 'traffic_signals').map(n => n.p), plat = world.ways.filter(w => w.t.railway === 'platform' && !w.t.level).flatMap(w => w.p), r = rng('parken' + (world.key ?? ''));
   // junctions: points shared by streets that run in clearly different directions
   const meet = new Map(); for (const w of world.ways) if (/^(primary|secondary|tertiary|residential)$/.test(w.t.highway)) w.p.forEach((p, i) => { const q = w.p[i + 1] ?? w.p[i - 1], a = Math.atan2(q[1] - p[1], q[0] - p[0]), k = p.map(v => v.toFixed(1)).join(); meet.has(k) || meet.set(k, { p, a: [] }); meet.get(k).a.push(a); });
   const corners = [...meet.values()].filter(({ a }) => a.some(x => a.some(y => Math.abs(Math.sin(x - y)) > .45))).map(m => m.p), far = (list, x, y, d) => list.every(p => Math.hypot(p[0] - x, p[1] - y) > d);
@@ -114,23 +114,23 @@ export function buildCars(world, ground, scene, F, lines) {
     const at = d => { let i = acc.findIndex(v => v >= d); if (i < 1) i = 1; const t = (d - acc[i - 1]) / (acc[i] - acc[i - 1] || 1); return [lerp(l[i - 1][0], l[i][0], t), lerp(l[i - 1][1], l[i][1], t)]; };
     while (s < acc.at(-1) - 5) {
       const a = at(s - 2), b = at(s + 2), m = at(s), dx = (b[0] - a[0]) / 4, dy = (b[1] - a[1]) / 4, x = m[0] - dy * 1.1, y = m[1] + dx * 1.1, [ux, uy] = F.dirAt(x, y), k = Math.hypot(dx, dy);
-      const ok = k > .985 && Math.abs(ux * dx + uy * dy) > .97 && F.roadAt(x - dy * 1.7, y + dx * 1.7) < -1.7 && F.tramAt(x, y) > 2.35 && far(stops, x, y, 9) && far(plat, x, y, 9) && far(corners, x, y, 13) && houseSide(m[0], m[1], dy, -dx) && Math.hypot(x, y) < 325;
+      const ok = k > .985 && Math.abs(ux * dx + uy * dy) > .97 && F.roadAt(x - dy * 1.7, y + dx * 1.7) < -1.7 && F.tramAt(x, y) > 2.35 && far(stops, x, y, 9) && far(plat, x, y, 9) && far(corners, x, y, 13) && houseSide(m[0], m[1], dy, -dx) && !F.wet(x, y) && !world.noParking?.(x, y);
       if (ok && r() > .14) { spots.push([x + (r() - .5) * .12, y + (r() - .5) * .12, Math.atan2(dy, dx) + (r() - .5) * .03, r() < .12 ? 1 : -1]); s += 5.45 + r() * .7; } else s += ok ? 5.4 : 1.5;
     }
   }
-  const detail = isStill(kitMaterial()), by = {}, signs = [], solid = [];
+  const by = {}, signs = [], solid = [], out = {};
   for (const s of spots) { const q = r(), t = q < .32 ? 'kompakt' : q < .55 ? 'kombi' : q < .68 ? 'limo' : q < .89 ? 'suv' : 'bus'; (by[t] ??= []).push(s); }
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), one = V(1, 1, 1);
   for (const t in by) {
-    const T = TYPES[t], g = build(T), tail = [new THREE.Matrix4().makeTranslation(0, .5, T.L / 2 + .012), new THREE.Matrix4().makeRotationY(Math.PI).setPosition(0, T.belt - .28, -T.L / 2 - .012)];
+    const T = TYPES[t], tail = [new THREE.Matrix4().makeTranslation(0, .5, T.L / 2 + .012), new THREE.Matrix4().makeRotationY(Math.PI).setPosition(0, T.belt - .28, -T.L / 2 - .012)];
     const items = by[t].map(([x, y, a, f]) => {
       const c = Math.cos(a) * 1.4, s = Math.sin(a) * 1.4, hf = ground(x + c, y + s), hb = ground(x - c, y - s), dir = V(Math.cos(a) * f, (hf - hb) / 2.8 * f, -Math.sin(a) * f).normalize(), sx = V(0, 1, 0).cross(dir).normalize(), up = dir.clone().cross(sx), q = rng(x + ',' + y);
       solid.push([x, y, a, T.L / 2, T.W / 2]); const m = new THREE.Matrix4().compose(V(x, (hf + hb) / 2 + .005, -y), Q.setFromRotationMatrix(M.makeBasis(sx, up, dir)), one), n = q() * 16 | 0; for (const e of tail) signs.push({ m: m.clone().multiply(e), c: new THREE.Color(n, 0, 0) });
       return { m, c: new THREE.Color(PAINT[q() * PAINT.length | 0]) };
     });
-    pool(scene, [[g.paint, isStill(paintMaterial(T)), true, 'tint'], [g.glass, isStill(glassMaterial(T)), false, 'none']], items, 300);
-    pool(scene, [[g.detail, detail, false, 'none']], items, 26); pool(scene, [[build(T, .36).detail, detail, false, 'none']], items, 220, 26, 22);
+    out[t] = items;
   }
-  pool(scene, [[new THREE.PlaneGeometry(.52, .11), plates(), false, 'tint']], signs, 45);
-  return { count: spots.length, solid };
+  return { items: out, signs, solid };
 }
+
+export function carKits() { const detail = isStill(kitMaterial()); return { detail, plates: [new THREE.PlaneGeometry(.52, .11), plates()], types: Object.fromEntries(Object.entries(TYPES).map(([t, T]) => { const g = build(T); return [t, { ...g, paintMat: isStill(paintMaterial(T)), glassMat: isStill(glassMaterial(T)), rough: build(T, .36).detail }]; })) }; }

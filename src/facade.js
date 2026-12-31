@@ -3,17 +3,17 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attribute, color, float, fract, floor, mix, mx_fractal_noise_float, normalMap, normalGeometry, positionWorld, sin, smoothstep, step, texture, uv, vec2, vec3, bumpMap, dFdx, dFdy, sign as sgn, normalize, cameraPosition, normalWorld, min, max } from 'three/tsl';
 import { newell, v3 } from './geo.js';
 import { tex } from './tex.js';
-import { isStill, Slots, instanced, Kit, kitMaterial, pool } from './kit.js';
+import { isStill, Kit } from './kit.js';
 import { night } from './night.js';
 
 import { hash, rng } from './random.js';
 import { DECAL, KIND, SIGNS, decalAtlas, displayAtlas, interiorTable, signAtlas, signUV } from './shops.js';
-import { PHOTO, photoFront, photoMaterial } from './photohouse.js';
+import { PHOTO, photoFront } from './photohouse.js';
 export { hash, rng };
 const C = c => new THREE.Color(c), pick2 = (r, l) => l[r() * l.length | 0];
 
 // ---- quads and small parts -------------------------------------------------
-class Quads {
+export class Quads {
   p = []; n = []; u = []; c = []; i = [];
   quad(a, b, c, d, col, uvs) {
     const n = b.clone().sub(a).cross(d.clone().sub(a)).normalize(), k = this.p.length / 3;
@@ -54,15 +54,15 @@ function parts() {
 
 // ---- which walls face a street ----------------------------------------------
 const inside = (x, y, r) => { let k = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > y) !== (r[j][1] > y) && x < (r[j][0] - r[i][0]) * (y - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) k = !k; return k; };
-export function makeQueries(world) {
-  const cell = 12, grid = new Map(), key = (x, y) => (x / cell | 0) * 4096 + (y / cell | 0), off = 1000;
+export function makeQueries(world, ox = -1000, oy = -1000) {
+  const cell = 12, grid = new Map(), key = (x, y) => (x / cell | 0) * 4096 + (y / cell | 0);
   for (const b of world.buildings) for (const r of b.roofs) {
     const xs = r[0].map(p => p[0]), ys = r[0].map(p => p[1]);
-    for (let x = Math.floor((Math.min(...xs) + off) / cell); x <= (Math.max(...xs) + off) / cell; x++) for (let y = Math.floor((Math.min(...ys) + off) / cell); y <= (Math.max(...ys) + off) / cell; y++) {
+    for (let x = Math.floor((Math.min(...xs) - ox) / cell); x <= (Math.max(...xs) - ox) / cell; x++) for (let y = Math.floor((Math.min(...ys) - oy) / cell); y <= (Math.max(...ys) - oy) / cell; y++) {
       const k = x * 4096 + y; grid.has(k) || grid.set(k, []); grid.get(k).push([r[0], b]);
     }
   }
-  const built = (x, y) => { for (const [r, b] of grid.get(key(x + off, y + off)) ?? []) if (inside(x, y, r)) return b; return null; };
+  const built = (x, y) => { for (const [r, b] of grid.get(key(x - ox, y - oy)) ?? []) if (inside(x, y, r)) return b; return null; };
   const seg = [];
   for (const w of world.ways) if (['primary', 'secondary', 'tertiary', 'residential'].includes(w.t.highway) || w.t.railway === 'tram')
     for (let i = 1; i < w.p.length; i++) seg.push([w.p[i - 1], w.p[i], w.t]);
@@ -76,17 +76,20 @@ const PLASTER = ['#e9d9ae', '#e6cf9f', '#e4dcca', '#e2b795', '#d3cfc2', '#eee5cf
 const TRIM = ['#efe6d2', '#e6dcc8', '#f1ece1', '#d9cfbd'].map(C), FRAME = ['#f2efe6', '#eee9dc', '#4a3426', '#39443d'].map(C);
 const ROOF = ['#7d4636', '#6b4034', '#565250', '#84503c', '#4d4b4b'].map(C), AWN = ['#5a1f1d', '#24402f', '#b9ae95', '#2a2c2e', '#6f6a5d', '#233247', '#8b8577'].map(C);
 
-export function buildHouses(world, ground, scene) {
-  const q = makeQueries(world), P = parts(), wall = new Quads(), trim = new Quads(), roof = new Quads(), glass = new Quads(), sign = new Quads(), wood = new Quads(), decal = new Quads(), yard = new Quads(), glowing = [], photos = {}, solid = [], signTex = signAtlas(), decalTex = decalAtlas(), props = {}, shops = (world.shops ?? []).map(([x, y, k, seat]) => ({ x, y, k, seat }));
+export const HOUSE_PARTS = ['frame', 'sill', 'surround', 'flat', 'gable', 'slab', 'rail'];
+export const houseParts = parts;
+// Works out every wall, window, shop and balcony of the given houses. Runs in the background, so it only returns numbers.
+export function houseData(world, q, scene) {
+  const wall = new Quads(), trim = new Quads(), roof = new Quads(), glass = new Quads(), sign = new Quads(), wood = new Quads(), decal = new Quads(), yard = new Quads(), glowing = [], photos = {}, solid = [], props = {}, shops = (world.shops ?? []).map(([x, y, k, seat]) => ({ x, y, k, seat }));
   { const q0 = glass.quad; glass.quad = (a, b, c, d, _, ...rest) => q0.call(glass, a, b, c, d, new THREE.Color(a.distanceTo(b) / 10, a.distanceTo(d) / 10, 0), ...rest); } // panes carry their size instead of a colour
-  const inst = Object.fromEntries(Object.keys(P).map(k => [k, []]));
+  const inst = Object.fromEntries(HOUSE_PARTS.map(k => [k, []]));
   const M = new THREE.Matrix4(), stats = { street: 0, yard: 0, plain: 0, windows: 0, shops: 0 };
 
-  const flat = (soup, ring, col, n = newell(ring)) => { // any polygon, as degenerate quads
+  const flat = (soup, ring, col, n = newell(ring), holes = []) => { // any polygon, as degenerate quads
     const u = Math.abs(n.y) > .98 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0).cross(n).normalize(), v = n.clone().cross(u);
-    const f = ring.map(p => new THREE.Vector2(p.dot(u), p.dot(v)));
-    if (f.length < 3) return;
-    for (const t of THREE.ShapeUtils.triangulateShape(f, [])) {
+    const on = p => new THREE.Vector2(p.dot(u), p.dot(v)), f = ring.map(on), hs = holes.map(h => h.map(on));
+    if (f.length < 3) return; const outer = [...f], inner = hs.map(h => [...h]); if (holes.length) { ring = [...ring, ...holes.flat()]; f.push(...hs.flat()); }
+    for (const t of THREE.ShapeUtils.triangulateShape(outer, inner)) {
       const [a, b, c] = t, s = (f[b].x - f[a].x) * (f[c].y - f[a].y) - (f[b].y - f[a].y) * (f[c].x - f[a].x) > 0 ? [a, b, c] : [a, c, b], k = soup.p.length / 3;
       for (const i of s) { soup.p.push(ring[i].x, ring[i].y, ring[i].z); soup.n.push(n.x, n.y, n.z); soup.u.push(f[i].x, f[i].y); soup.c.push(col.r, col.g, col.b); }
       soup.i.push(k, k + 1, k + 2);
@@ -100,7 +103,7 @@ export function buildHouses(world, ground, scene) {
     const style = !old || b.h < 9 ? (roll < .5 ? 'neu' : 'glatt') : roll < .5 ? 'stuck' : roll < .72 ? 'saniert' : roll < .92 ? 'glatt' : 'ddr';
     const base = pick(PLASTER).clone().multiplyScalar(.82 + r() * .24), tr = pick(TRIM), fr = style === 'neu' ? C('#3b3f42') : pick(FRAME), socket = base.clone().multiplyScalar(.72), awn = pick(AWN);
     const gfH = style === 'neu' || style === 'ddr' ? 3.6 : 4.3, bayW = style === 'neu' ? 3 : style === 'ddr' ? 3.2 : 2.45 + r() * .3, pedi = pick(['gable', 'flat', 'mixed']);
-    for (const [ring] of b.roofs) flat(roof, ring.map(v3), pick([ROOF[hash(b.id) * ROOF.length | 0]]));
+    for (const [ring, ...holes] of b.roofs) flat(roof, ring.map(v3), pick([ROOF[hash(b.id) * ROOF.length | 0]]), undefined, holes.map(h => h.map(v3)));
 
     for (const [raw] of b.walls) {
       const ring = raw.map(v3); let n = newell(ring); if (Math.abs(n.y) > .3) { flat(wall, ring, base, n); continue; }
@@ -192,6 +195,18 @@ export function buildHouses(world, ground, scene) {
     }
   }
 
+  // roofs and balconies are lived on: chimneys, skylights, aerials, flower boxes, sunshades
+  const r = rng('dach' + (world.key ?? '')), up = new THREE.Vector3(0, 1, 0), on = { schlot: [], luke: [], antenne: [], kasten: [], schirm: [] }, Q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+    for (const b of world.buildings) if (b.h > 9) for (const [ring] of b.roofs) { if (ring.length < 3) continue; const v = ring.map(p => new THREE.Vector3(p[0], p[2], -p[1])), n = new THREE.Vector3(); for (let i = 0; i < v.length; i++) { const a = v[i], c = v[(i + 1) % v.length]; n.x += (a.y - c.y) * (a.z + c.z); n.y += (a.z - c.z) * (a.x + c.x); n.z += (a.x - c.x) * (a.y + c.y); } const area = n.length() / 2; if (area < 25) continue; n.normalize(); if (n.y < 0) n.negate(); if (n.y < .3) continue;
+      const inside = () => { for (let k = 0; k < 12; k++) { const a = v[r() * v.length | 0], c = v[r() * v.length | 0], d = v[r() * v.length | 0], s = r(), t = r() * (1 - s), p = a.clone().multiplyScalar(1 - s - t).addScaledVector(c, s).addScaledVector(d, t); let ok = false; for (let i = 0, j = v.length - 1; i < v.length; j = i++) { if ((v[i].z > p.z) !== (v[j].z > p.z) && p.x < (v[j].x - v[i].x) * (p.z - v[i].z) / (v[j].z - v[i].z) + v[i].x) ok = !ok; } const rim = Math.min(...v.map((q, i) => { const w = v[(i + 1) % v.length], dx = w.x - q.x, dz = w.z - q.z, l = dx * dx + dz * dz || 1, f = Math.max(0, Math.min(1, ((p.x - q.x) * dx + (p.z - q.z) * dz) / l)); return Math.hypot(p.x - q.x - dx * f, p.z - q.z - dz * f); })); if (ok && rim > .8) return p; } return null; };
+      const m = Math.min(4, Math.ceil(area / 110)); for (let i = 0; i < m; i++) { const p = inside(); if (p) on.schlot.push({ m: new THREE.Matrix4().compose(p, Q.setFromAxisAngle(up, Math.round(r() * 2) * .8), one) }); } if (r() < .5) { const p = inside(); if (p) on.antenne.push({ m: new THREE.Matrix4().compose(p, Q.setFromAxisAngle(up, .6 + r() * .4), one) }); }
+      if (n.y < .97) for (let i = 0; i < Math.min(6, area / 45); i++) { const p = inside(); if (!p) continue; const x = new THREE.Vector3().crossVectors(up, n).normalize(), y = new THREE.Vector3().crossVectors(n, x); on.luke.push({ m: new THREE.Matrix4().makeBasis(x, y, n).setPosition(p) }); } }
+    for (const [x] of inst.rail) { const q = r(); if (q < .42) on.kasten.push({ m: x.clone().multiply(new THREE.Matrix4().makeTranslation(0, 1, 1.03)), c: new THREE.Color().setHSL([.98, .03, .12, .88, .3][r() * 5 | 0], .55, .32 + r() * .2) }); else if (q < .48) on.schirm.push({ m: x.clone().multiply(new THREE.Matrix4().makeTranslation((r() - .5) * .9, 0, .55)), c: C(pick2(r, ['#b9ab90', '#7a2f28', '#3f5f4c', '#c9a24a', '#d9d4c6'])) }); }
+  return { soups: { wall, trim, roof, glass, wood, sign, decal, yard }, photos, inst: { ...inst, ...on }, stats, props, glow: glowing, solid };
+}
+
+export function houseMats() {
+  const signTex = signAtlas(), decalTex = decalAtlas();
   // ---- materials ----
   const vc = attribute('color', 'vec3'), wp = positionWorld, noise = (s, o = 4) => mx_fractal_noise_float(wp.mul(s), o);
   const wallMat = new THREE.MeshStandardNodeMaterial({ roughness: .93, side: THREE.DoubleSide });
@@ -203,7 +218,7 @@ export function buildHouses(world, ground, scene) {
   const trimMat = new THREE.MeshStandardNodeMaterial({ roughness: .85, side: THREE.DoubleSide }); trimMat.colorNode = vc.mul(float(.95).add(noise(1.2).mul(.16)).add(noise(20, 2).mul(.05)));
   const roofMat = new THREE.MeshStandardNodeMaterial({ roughness: .8, side: THREE.DoubleSide });
   const t = uv().mul(vec2(4.2, 3)), row = floor(t.y), tile = fract(vec2(t.x.add(row.mul(.5)), t.y));
-  roofMat.colorNode = vc.mul(float(.72).add(smoothstep(0, .25, tile.y).mul(.3))).mul(float(.94).add(noise(1.1).mul(.3)).add(fract(sin(floor(t.x.add(row.mul(.5))).mul(12.98).add(row.mul(78.2))).mul(43758.5)).mul(.12)));
+  roofMat.colorNode = vc.mul(float(.72).add(smoothstep(0, .25, tile.y).mul(.3))).mul(float(.94).add(noise(1.1).mul(.3)).add(fract(sin(floor(t.x.add(row.mul(.5))).mod(257).mul(12.98).add(row.mod(263).mul(78.2))).mul(43758.5)).mul(.12)));
   const glassMat = new THREE.MeshStandardNodeMaterial({ roughness: .06, metalness: 0, envMapIntensity: 2.4 });
   const id = floor(uv().x), gu = vec2(fract(uv().x), uv().y), h1 = fract(sin(id.mul(12.9898)).mul(43758.5)), h2 = fract(sin(id.mul(78.233)).mul(12543.1));
   const open = mix(float(.12), float(.42), h2), curtain = step(h1, .62).mul(smoothstep(open.add(.02), open, gu.x).add(smoothstep(open.oneMinus().sub(.02), open.oneMinus(), gu.x)).clamp(0, 1)).mul(float(.78).add(sin(gu.x.mul(95)).mul(.16)));
@@ -231,46 +246,15 @@ export function buildHouses(world, ground, scene) {
   const signMat = new THREE.MeshStandardNodeMaterial({ roughness: .5, map: signTex, alphaTest: .4 }), _ = signMat.emissiveNode = texture(signTex, uv()).rgb.mul(night).mul(.9), decalMat = new THREE.MeshStandardNodeMaterial({ roughness: .75, map: decalTex, alphaTest: .4 });
   const yardMat = new THREE.MeshBasicNodeMaterial(), yv = uv(), leafy = mx_fractal_noise_float(vec3(yv.x.mul(9), yv.y.mul(11), 3), 3); yardMat.colorNode = mix(mix(vec3(.62, .55, .42), vec3(.05, .07, .09), step(.55, yv.y).mul(step(yv.y, .85)).mul(step(.25, fract(yv.x.mul(3)))).mul(step(fract(yv.x.mul(3)), .7))), mix(vec3(.07, .12, .03), vec3(.3, .32, .08), leafy.add(.5).clamp(0, 1)), smoothstep(.42, .3, yv.y.add(leafy.mul(.25)))).mul(.8).mul(night.mul(-.96).add(1));
 
-  // Split everything into blocks, so what is behind you or far away costs nothing.
-  const CH = 140, blocks = [], ck = (x, z) => Math.round(x / CH) + ',' + Math.round(z / CH);
-  const add = (s, m, far = 1e9, cast = true) => {
-    const by = new Map(), ix = s.i;
-    for (let i = 0; i < ix.length; i += 3) { const k = ck(s.p[ix[i] * 3], s.p[ix[i] * 3 + 2]); by.has(k) || by.set(k, []); by.get(k).push(ix[i], ix[i + 1], ix[i + 2]); }
-    for (const l of by.values()) {
-      const map = new Map(), o = new Quads();
-      for (const v of l) { if (!map.has(v)) { map.set(v, o.p.length / 3); o.p.push(s.p[v * 3], s.p[v * 3 + 1], s.p[v * 3 + 2]); o.n.push(s.n[v * 3], s.n[v * 3 + 1], s.n[v * 3 + 2]); o.u.push(s.u[v * 2], s.u[v * 2 + 1]); o.c.push(s.c[v * 3], s.c[v * 3 + 1], s.c[v * 3 + 2]); } o.i.push(map.get(v)); }
-      const e = new THREE.Mesh(o.geometry(), m); e.castShadow = cast; e.receiveShadow = true; e.geometry.computeBoundingSphere(); scene.add(e); blocks.push([e, e.geometry.boundingSphere, far]);
-    }
-  };
-  for (const k in photos) add(photos[k], isStill(photoMaterial(k)));
-  add(wall, wallMat); add(trim, trimMat, 260); add(roof, roofMat); add(glass, glassMat, 1e9, false); add(wood, woodMat, 220, false); add(sign, signMat, 260, false); add(decal, decalMat, 90, false); add(yard, yardMat, 120, false);
   const partMat = new THREE.MeshStandardNodeMaterial({ roughness: .72 }), iron = new THREE.MeshStandardNodeMaterial({ roughness: .45, metalness: .3 });
-  const FAR = { frame: 190, sill: 90, surround: 170, flat: 150, gable: 170, slab: 260, rail: 130 };
-  isStill(partMat); isStill(iron);
-  const PC = 35, pools = [];
-  for (const k in inst) {
-    if (!inst[k].length) continue; const by = new Map(); for (const e of inst[k]) { const t = e[0].elements, c = Math.round(t[12] / PC) + ',' + Math.round(t[14] / PC); by.has(c) || by.set(c, []); by.get(c).push(e); }
-    const SZ = 16, cells = [...by.values()], total = cells.reduce((s, l) => s + Math.ceil(l.length / SZ), 0) * SZ, mm = new Float32Array(total * 16), cc = new Float32Array(total * 3), v = new THREE.Vector3(); let at = 0;
-    const parts = cells.map(l => { const first = at / SZ, box = new THREE.Box3(); l.forEach(([x, c], i) => { x.toArray(mm, (at + i) * 16); c.toArray(cc, (at + i) * 3); box.expandByPoint(v.setFromMatrixPosition(x)); }); at += Math.ceil(l.length / SZ) * SZ; const s = box.getBoundingSphere(new THREE.Sphere()); s.radius += 2; return { s, first, end: at / SZ }; });
-    const m = instanced(P[k], k === 'rail' ? iron : partMat, total); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(total * 3), 3); m.castShadow = !['frame', 'sill'].includes(k); m.receiveShadow = true; m.frustumCulled = false; scene.add(m);
-    pools.push({ slots: new Slots([m], [[m.instanceMatrix, 16, mm], [m.instanceColor, 3, cc]], SZ), parts, far: FAR[k] });
-  }
-  const look = new THREE.Vector3(), wide = new THREE.PerspectiveCamera(), fr = new THREE.Frustum(), pv = new THREE.Matrix4(); let last = null;
-  const lod = cam => { // refill only after a few metres or a turn; the wide frustum covers the time in between
-    const eye = cam.position; cam.getWorldDirection(look); if (last && last[0].distanceTo(eye) < 4 && last[1].dot(look) > .985) return; last = [eye.clone(), look.clone()];
-    wide.fov = Math.min(150, cam.fov + 24); wide.aspect = cam.aspect * 1.1; wide.near = .1; wide.far = 1000; wide.updateProjectionMatrix(); wide.position.copy(eye); wide.quaternion.copy(cam.quaternion); wide.updateMatrixWorld(); fr.setFromProjectionMatrix(pv.multiplyMatrices(wide.projectionMatrix, wide.matrixWorldInverse), wide.coordinateSystem);
-    for (const [m, b, far] of blocks) if (far < 1e8) m.visible = eye.distanceTo(b.center) - b.radius < far;
-    for (const { slots, parts, far } of pools) { const list = []; for (const p of parts) { const d = eye.distanceTo(p.s.center) - p.s.radius; if (d > far || (d > 30 && !fr.intersectsSphere(p.s))) continue; for (let i = p.first; i < p.end; i++) list.push(i); } slots.show(list); }
-  };
-  // roofs and balconies are lived on: chimneys, skylights, aerials, flower boxes, sunshades
-  { const r = rng('dach'), up = new THREE.Vector3(0, 1, 0), on = { schlot: [], luke: [], antenne: [], kasten: [], schirm: [] }, Q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
-    for (const b of world.buildings) if (b.h > 9) for (const [ring] of b.roofs) { if (ring.length < 3) continue; const v = ring.map(p => new THREE.Vector3(p[0], p[2], -p[1])), n = new THREE.Vector3(); for (let i = 0; i < v.length; i++) { const a = v[i], c = v[(i + 1) % v.length]; n.x += (a.y - c.y) * (a.z + c.z); n.y += (a.z - c.z) * (a.x + c.x); n.z += (a.x - c.x) * (a.y + c.y); } const area = n.length() / 2; if (area < 25) continue; n.normalize(); if (n.y < 0) n.negate(); if (n.y < .3) continue;
-      const inside = () => { for (let k = 0; k < 12; k++) { const a = v[r() * v.length | 0], c = v[r() * v.length | 0], d = v[r() * v.length | 0], s = r(), t = r() * (1 - s), p = a.clone().multiplyScalar(1 - s - t).addScaledVector(c, s).addScaledVector(d, t); let ok = false; for (let i = 0, j = v.length - 1; i < v.length; j = i++) { if ((v[i].z > p.z) !== (v[j].z > p.z) && p.x < (v[j].x - v[i].x) * (p.z - v[i].z) / (v[j].z - v[i].z) + v[i].x) ok = !ok; } const rim = Math.min(...v.map((q, i) => { const w = v[(i + 1) % v.length], dx = w.x - q.x, dz = w.z - q.z, l = dx * dx + dz * dz || 1, f = Math.max(0, Math.min(1, ((p.x - q.x) * dx + (p.z - q.z) * dz) / l)); return Math.hypot(p.x - q.x - dx * f, p.z - q.z - dz * f); })); if (ok && rim > .8) return p; } return null; };
-      const m = Math.min(4, Math.ceil(area / 110)); for (let i = 0; i < m; i++) { const p = inside(); if (p) on.schlot.push({ m: new THREE.Matrix4().compose(p, Q.setFromAxisAngle(up, Math.round(r() * 2) * .8), one) }); } if (r() < .5) { const p = inside(); if (p) on.antenne.push({ m: new THREE.Matrix4().compose(p, Q.setFromAxisAngle(up, .6 + r() * .4), one) }); }
-      if (n.y < .97) for (let i = 0; i < Math.min(6, area / 45); i++) { const p = inside(); if (!p) continue; const x = new THREE.Vector3().crossVectors(up, n).normalize(), y = new THREE.Vector3().crossVectors(n, x); on.luke.push({ m: new THREE.Matrix4().makeBasis(x, y, n).setPosition(p) }); } }
-    for (const [x] of inst.rail) { const q = r(); if (q < .42) on.kasten.push({ m: x.clone().multiply(new THREE.Matrix4().makeTranslation(0, 1, 1.03)), c: new THREE.Color().setHSL([.98, .03, .12, .88, .3][r() * 5 | 0], .55, .32 + r() * .2) }); else if (q < .48) on.schirm.push({ m: x.clone().multiply(new THREE.Matrix4().makeTranslation((r() - .5) * .9, 0, .55)), c: C(pick2(r, ['#b9ab90', '#7a2f28', '#3f5f4c', '#c9a24a', '#d9d4c6'])) }); }
+  const all = { wall: wallMat, trim: trimMat, roof: roofMat, glass: glassMat, wood: woodMat, sign: signMat, decal: decalMat, yard: yardMat, part: partMat, iron }; for (const k in all) isStill(all[k]); return all;
+}
+// chimneys, skylights, aerials, flower boxes and sunshades
+export function roofKits() {
+  const r = rng('dach');
     const K = { schlot: new Kit(.6).box(.62, 2.2, 1.5, 0, .2, 0, '#7a4636').box(.72, .1, 1.6, 0, 1.3, 0, '#5d5751').tube(new THREE.Vector3(0, 1.3, -.4), new THREE.Vector3(0, 1.75, -.4), .12, '#8d5a44').tube(new THREE.Vector3(0, 1.3, .1), new THREE.Vector3(0, 1.75, .1), .12, '#8d5a44').done(), luke: new Kit(.6).box(.95, 1.35, .14, 0, 0, .04, '#4b4e50').box(.76, 1.14, .16, 0, 0, .045, '#2f3e4a').done(), antenne: new Kit(.5).tube(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 2.6, 0), .025, '#8d9092').box(1.3, .02, .02, 0, 2.4, 0, '#8d9092').box(.02, .02, .6, -.4, 2.4, 0, '#8d9092').box(.02, .02, .5, 0, 2.4, 0, '#8d9092').box(.02, .02, .4, .4, 2.4, 0, '#8d9092').done() };
     const box = new Kit(.6).box(1.5, .17, .2, 0, 0, 0, '#5d4634'); for (let i = 0; i < 26; i++) box.ball(-.7 + i * .056, .13 + r() * .1, (r() - .5) * .16, .05 + r() * .03, '#3d5a2a', 1.2, 1, 1); const bloom = new Kit(.6); for (let i = 0; i < 22; i++) bloom.ball((r() - .5) * 1.4, .18 + r() * .12, (r() - .35) * .2, .032, '#fff'); const pole = new Kit(.6).tube(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 2.05, 0), .02, '#d8d8d4').done(), shade = new Kit(.6).lathe([[1.0, 1.72], [.55, 1.93], [.02, 2.06]], '#fff', 0, 0, 0, 8).done();
-    for (const k in K) pool(scene, [[K[k], isStill(kitMaterial()), k === 'schlot']], on[k], k === 'schlot' ? 320 : 150); pool(scene, [[box.done(), isStill(kitMaterial()), false, 'none'], [bloom.done(), isStill(kitMaterial()), false]], on.kasten, 95); pool(scene, [[pole, isStill(kitMaterial()), false, 'none'], [shade, isStill(kitMaterial()), true]], on.schirm, 160); stats.dach = Object.fromEntries(Object.entries(on).map(([k, l]) => [k, l.length])); }
-  return { q, stats, lod, props, glow: glowing, solid };
+  return { ...K, kasten: [box.done(), bloom.done()], schirm: [pole, shade] };
 }
+// Wall and roof colour of a house, the same near and far.
+export function houseLook(b) { const r = rng(b.id); r(); const c = PLASTER[r() * PLASTER.length | 0].clone().multiplyScalar(.82 + r() * .24), d = ROOF[hash(b.id) * ROOF.length | 0]; return { wall: [c.r, c.g, c.b], roof: [d.r, d.g, d.b] }; }

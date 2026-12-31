@@ -1,0 +1,4 @@
+// Heights of the whole city on a 16 m grid.
+export const unzip = async r => { if (!r.ok) throw new Error(r.status + ' ' + r.url); return new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); };
+export async function loadHeights(url) { const d = new Int16Array((await unzip(await fetch(url))).buffer), h = new Float32Array(d.length); let s = 0; for (let i = 0; i < d.length; i++) { s += d[i]; h[i] = s / 100; } return h; }
+export const groundFrom = ({ x, y, w, h, step }, H) => (X, Y) => { const u = Math.max(0, Math.min(w - 1.001, (X - x) / step)), v = Math.max(0, Math.min(h - 1.001, (Y - y) / step)), i = u | 0, j = v | 0, f = u - i, g = v - j, q = j * w + i; return (H[q] * (1 - f) + H[q + 1] * f) * (1 - g) + (H[q + w] * (1 - f) + H[q + w + 1] * f) * g; };

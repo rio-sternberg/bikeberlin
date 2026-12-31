@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { float, mx_fractal_noise_float, normalGeometry, normalMap, positionWorld, texture, uv, vec2, vec3 } from 'three/tsl';
 import { Kit, isStill, kitMaterial } from './kit.js';
-import { tex } from './tex.js';
+import { asset, tex } from './tex.js';
 import { KIND } from './shops.js';
 
 // Real houses: the front is put together from many street photos (scripts/build_facade.mjs), the relief is built from this plan.
@@ -57,16 +57,21 @@ export function photoFront(plan, { W, H, pt, soup, glass, wood, r, prop, glow, s
       const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [u + a * e, z + b * e]); for (let j = 0; j < 4; j++) { const a = c[j], b = c[(j + 1) % 4], N = 6, P = []; const f = (s, t) => { const x = a[0] + (b[0] - a[0]) * s, y = a[1] + (b[1] - a[1]) * s, sag = Math.sin(Math.PI * s) * .05 * (1 - t) + Math.sin(Math.PI * t) * .05; return [x + (u - x) * t, h + .55 * t - sag, y + (z - y) * t]; }; for (let s = 0; s < N; s++) for (let t = 0; t < 4; t++) { const A = f(s / N, t / 4), B = f((s + 1) / N, t / 4), C = f((s + 1) / N, (t + 1) / 4), E = f(s / N, (t + 1) / 4); P.push(...A, ...C, ...B, ...A, ...E, ...C); } for (let s = 0; s < N; s++) { const A = f(s / N, 0), B = f((s + 1) / N, 0), l = .2 - .04 * (s % 2); P.push(...A, ...B, B[0], B[1] - l, B[2], ...A, B[0], B[1] - l, B[2], A[0], A[1] - l, A[2]); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); K.add(g, green); K.tube(v(u, h + .56, z), v(a[0], h + .0, a[1]), .012, wood2); } }
     for (const [a, b] of [[u0 + .1, u0 + 3.1], [u0 + 3.3, u0 + 5.4], [u1 - 3.3, u1 - .2]]) { const z = 2.95, m = (a + b) / 2; for (let i = 0; i < 3; i++) K.box(b - a, .125, .035, m, .2 + i * .14, z + .19, i % 2 ? '#80603f' : wood2).box(b - a, .125, .035, m, .2 + i * .14, z - .19, wood2); K.box(b - a - .02, .04, .34, m, .5, z, '#2b2119'); for (const e of [a, b]) K.box(.04, .43, .4, e, .33, z, '#6d5034'); const P = [], N = Math.round((b - a) * 620), leaf = new THREE.BufferGeometry(); for (let i = 0; i < N; i++) { const h = r() ** .7 * .42, x = a + .06 + r() * (b - a - .12), t = r() * 6.28, w = .012 + r() * .012, l = .035 + r() * .05, o = (r() - .5) * .3 * (1 + h), c = Math.cos(t), s = Math.sin(t), up = (r() - .25) * l, y = .5 + h, Z = z + o; P.push(x - s * w, y, Z + c * w, x + s * w, y, Z - c * w, x + c * l, y + up, Z + s * l); } leaf.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); leaf.computeVertexNormals(); { const n = leaf.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, n.getX(i) * .4, .8, .45); } for (const [f, c] of ['#2f4a1f', '#46642a', '#22381a'].entries()) { const g = leaf.clone(), T = N / 3 | 0; for (const k of ['position', 'normal']) g.setAttribute(k, new THREE.Float32BufferAttribute(leaf.attributes[k].array.slice(f * T * 9, (f + 1) * T * 9), 3)); green2.add(g, c); } K.box(b - a - .1, .2, .28, m, .6, z, '#1d2a17'); for (let q = a + .3; q < b; q += .6) solid.push([q, z]); }
     for (const x of [.09, W - .09]) { K.tube(v(x, .1, .1), v(x, H - .45, .1), .055, '#8a8f90'); for (let y = 1.6; y < H - 1; y += 2.6) K.box(.15, .04, .15, x, y, .08, '#74797a'); K.tube(v(x, H - .47, .1), v(x, H - .18, .5), .055, '#8a8f90'); } K.box(W, .13, .15, W / 2, H - .1, .58, '#8a8f90');
-    const m = new THREE.Mesh(K.done().applyMatrix4(basis), isStill(kitMaterial())); m.castShadow = m.receiveShadow = true; scene.add(m);
-    const gm = new THREE.MeshStandardNodeMaterial({ roughness: .95, metalness: 0, envMapIntensity: .5, side: THREE.DoubleSide, vertexColors: true }), gr = new THREE.Mesh(green2.done().applyMatrix4(basis), isStill(gm)); gr.receiveShadow = true; scene.add(gr);
-    const L = new Kit(.6); for (let i = 0; i < 24; i++) { const x = u0 + .3 + (u1 - u0 - .6) * i / 23; L.ball(x, 2.2 - Math.sin((i % 6) / 6 * Math.PI) * .13, i % 2 ? .5 : 2.6, .035, '#ffd9a0'); } const lm = isStill(new THREE.MeshStandardNodeMaterial()); lm.colorNode = vec3(1, .85, .6); lm.emissiveNode = vec3(3.2, 1.9, .8); scene.add(new THREE.Mesh(L.done().applyMatrix4(basis), lm));
+    scene.add(K.done().applyMatrix4(basis), 'kit');
+    scene.add(green2.done().applyMatrix4(basis), 'green');
+    const L = new Kit(.6); for (let i = 0; i < 24; i++) { const x = u0 + .3 + (u1 - u0 - .6) * i / 23; L.ball(x, 2.2 - Math.sin((i % 6) / 6 * Math.PI) * .13, i % 2 ? .5 : 2.6, .035, '#ffd9a0'); } scene.add(L.done().applyMatrix4(basis), 'bulb');
     for (const u of [u0 + 1.1, u0 + 3.2, u0 + 5.6, u1 - 1.4]) prop('tisch', u, 1.55);
   }
 }
 
 export function photoMaterial(name) {
-  const load = (f, srgb) => { const t = new THREE.TextureLoader().load(`/houses/${name}_${f}.jpg`); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 16; return t; };
+  const load = (f, srgb) => { const t = new THREE.TextureLoader().load(asset(`houses/${name}_${f}.jpg`)); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 16; return t; };
   const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide }), p = positionWorld, w = vec2(p.x.mul(normalGeometry.z).sub(p.z.mul(normalGeometry.x)), p.y), grain = texture(tex('render_c'), w.div(1.6)).r.mul(.5).add(texture(tex('plaster_c'), w.div(.9)).r.mul(.5));
   m.colorNode = texture(load('c', true), uv()).rgb.mul(grain.mul(.5).add(.66)).mul(mx_fractal_noise_float(p.mul(9), 3).mul(.07).add(1)); m.roughnessNode = float(.9);
   m.normalNode = normalMap(texture(load('n'), uv()).mul(.62).add(texture(tex('render_n'), w.div(1.6)).mul(.38)), vec2(1.5)); return m;
+}
+
+export function kitMats() {
+  const green = new THREE.MeshStandardNodeMaterial({ roughness: .95, metalness: 0, envMapIntensity: .5, side: THREE.DoubleSide, vertexColors: true }), bulb = new THREE.MeshStandardNodeMaterial(); bulb.colorNode = vec3(1, .85, .6); bulb.emissiveNode = vec3(3.2, 1.9, .8);
+  return { kit: isStill(kitMaterial()), green: isStill(green), bulb: isStill(bulb) };
 }

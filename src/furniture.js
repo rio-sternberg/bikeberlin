@@ -1,21 +1,22 @@
 import * as THREE from 'three/webgpu';
-import { Kit, V, isStill, kitMaterial, scatter } from './kit.js';
+import { Kit, V, isStill, kitMaterial } from './kit.js';
 import { parkedBike } from './bike.js';
-import { rng } from './facade.js';
+import { rng } from './random.js';
 import { vec3 } from 'three/tsl';
 import { night } from './night.js';
 
 const GREY = '#6d7274', DARK = '#26292b', GREEN = '#24382c';
 
-export function buildFurniture(world, ground, scene, F, props = {}) {
-  const mat = isStill(kitMaterial()), r = rng('moebel'), solid = [], on = {}, get = (k, v) => world.nodes.filter(n => n.t[k] === v).map(n => n.p);
+// What stands on the pavement of one square.
+export function furnitureData(world, ground, F, props = {}, inCore = () => true) {
+  const r = rng('moebel' + (world.key ?? '')), solid = [], on = {}, get = (k, v) => world.nodes.filter(n => n.t[k] === v).map(n => n.p);
   const grad = (x, y) => { const e = .6, gx = F.roadAt(x + e, y) - F.roadAt(x - e, y), gy = F.roadAt(x, y + e) - F.roadAt(x, y - e), l = Math.hypot(gx, gy) || 1; return [gx / l, gy / l]; };
   const toKerb = ([x, y], want) => { for (let i = 0; i < 12; i++) { const d = F.roadAt(x, y); if (Math.abs(d - want) < .1) break; const [a, b] = grad(x, y); x += a * (want - d) * .8; y += b * (want - d) * .8; } return Math.abs(F.roadAt(x, y) - want) < .5 ? [x, y] : null; };
   const place = (k, x, y, a, s = 1, rad = 0) => { (on[k] ??= []).push([x, ground(x, y) + (F.roadAt(x, y) > 0 ? .13 : 0), -y, a, s]); if (rad) solid.push([x, y, rad]); };
   const face = (x, y) => { const [a, b] = grad(x, y); return Math.atan2(-a, b); }; // +z of the object looks at the road
 
   // street lamps of the map, plus even spacing where the map has gaps
-  const lamps = get('highway', 'street_lamp'); for (const p of lamps) { const q = F.roadAt(...p) < .3 ? toKerb(p, .6) : p; if (q) place('lampe', ...q, face(...q), 1, .12); }
+  const lamps = get('highway', 'street_lamp').concat(world.lamps ?? []); for (const p of lamps) { const q = F.roadAt(...p) < .3 ? toKerb(p, .6) : p; if (q) place('lampe', ...q, face(...q), 1, .12); }
   for (const p of get('amenity', 'bench')) place('bank', ...p, face(...p));
   for (const p of get('amenity', 'waste_basket')) place('eimer', ...p, face(...p), 1, .22);
   for (const p of get('barrier', 'bollard')) place('poller', ...p, 0, 1, .1);
@@ -23,6 +24,8 @@ export function buildFurniture(world, ground, scene, F, props = {}) {
   for (const p of get('amenity', 'post_box')) place('post', ...p, face(...p), 1, .3);
   for (const p of get('amenity', 'vending_machine').slice(0, 12)) place('kasten', ...p, face(...p), 1, .4);
   for (const p of get('highway', 'traffic_signals')) for (const s of [-1, 1]) { const [ux, uy] = F.dirAt(...p); let [x, y] = p; for (let i = 0; i < 40 && F.roadAt(x, y) < .5; i++) { x += -uy * s * .4; y += ux * s * .4; } if (Math.abs(F.roadAt(x, y) - .5) < .6) place('ampel', x, y, Math.atan2(ux * -s, -uy * -s) , 1, .12); }
+  for (const p of get('highway', 'bus_stop')) { const q = toKerb(p, .9); if (q) place('halte', ...q, face(...q), 1, .1); }
+  for (const p of get('railway', 'subway_entrance')) { const q = F.roadAt(...p) < 1.6 ? toKerb(p, 1.8) : p; if (q && F.wallAt(...q) > 1.6) place('ubahn', ...q, face(...q) + Math.PI / 2, 1, 1.1); }
   for (const p of get('railway', 'tram_stop')) { const q = toKerb(p, .9); if (q) place('halte', ...q, face(...q), 1, .1); }
 
   // bike stands, mostly occupied, and bikes leaning along the pavement
@@ -33,7 +36,12 @@ export function buildFurniture(world, ground, scene, F, props = {}) {
   // what the shops put outside
   for (const k in props) for (const [x, y, a] of props[k]) { if (k !== 'muell' && (F.roadAt(x, y) < 1.9 || !solid.every(([u, v, q]) => Math.hypot(u - x, v - y) > q + .45))) continue; if (k === 'rad') { bike(x, y, a + .35); continue; } place(k, x, y, a, 1, k === 'tisch' ? .5 : k === 'muell' ? 0 : .35); }
 
-  const K = {};
+  if (world.key) for (const l of [on.lampe, on.ampel, on.halte]) if (l) for (let i = l.length; i--;) if (!inCore(l[i][0], -l[i][2])) l.splice(i, 1);
+  return { on, bikes, solid };
+}
+export const FAR = { kisten: 80, eimerblumen: 80, stange: 80, muell: 60, tisch: 90, buegel: 90, poller: 90, bank: 120, lampe: 320, ampel: 260 };
+export function furnitureKits() {
+  const K = {}, r = rng('moebel');
   { const k = new Kit(); k.lathe([[.0, 0], [.13, 0], [.13, .05], [.085, .12], [.08, .9], [.055, .98], [.05, 4.2]], GREEN).path([V(0, 4.1, 0), V(0, 4.75, .05), V(0, 5.05, .4), V(0, 5.0, .85)], .032, GREEN).lathe([[0, .2], [.06, .19], [.12, .1], [.26, .02], [.27, 0]], GREEN, 0, 4.82, .87).ball(0, 4.82, .87, .17, '#e9e0c8', 1, .75, 1); K.lampe = k.done(); }
   { const k = new Kit(); for (const x of [-.7, .7]) k.box(.05, .42, .42, x, .21, 0, DARK).box(.05, .45, .05, x, .62, -.2, DARK, -.2); for (let i = 0; i < 4; i++) k.box(1.7, .035, .09, 0, .44, -.15 + i * .11, '#7a5534'); for (let i = 0; i < 3; i++) k.box(1.7, .09, .03, 0, .56 + i * .12, -.2 - i * .024, '#7a5534', -.2); K.bank = k.done(); }
   { const k = new Kit(); k.lathe([[0, .32], [.17, .32], [.2, .38], [.21, .86], [.17, .95], [0, .98]], '#d8761c').box(.05, .9, .05, 0, .45, -.22, DARK).box(.2, .07, .02, 0, .8, .2, '#1c1c1c'); K.eimer = k.done(); }
@@ -49,8 +57,11 @@ export function buildFurniture(world, ground, scene, F, props = {}) {
   { const k = new Kit(.5), O = ['#c23b52', '#e3b63a', '#e8e3dc', '#8d5aa3', '#d9702f', '#c98aa5']; for (let i = 0; i < 5; i++) { const x = (i % 3 - 1) * .36 + (i > 2 ? .18 : 0), z = i > 2 ? .2 : -.1; k.lathe([[0, 0], [.1, 0], [.14, .3], [.13, .3]], i % 2 ? '#4b5250' : '#8f9693', x, 0, z, 14); for (let j = 0; j < 13; j++) { const a = r() * 6.28, q = r() * .15, X = x + Math.cos(a) * q, Z = z + Math.sin(a) * q, Y = .45 + r() * .16; k.tube(V(x + (X - x) * .3, .25, z + (Z - z) * .3), V(X, Y, Z), .006, '#3f6a2c').ball(X, Y, Z, .034, O[(i + (r() < .25 ? 1 : 0)) % 6]).ball(X + .04, Y - .07, Z, .03, '#456f30', 1.5, .4, .8); } } K.eimerblumen = k.done(); }
   { const k = new Kit(.7), O = ['#2a3142', '#7a3b34', '#b9a98a', '#56604f', '#1d1e20', '#8c8f92', '#a5702f']; for (const s of [-1, 1]) k.tube(V(s * .62, 0, -.22), V(s * .62, 0, .22), .014, '#9aa0a2').tube(V(s * .62, 0, 0), V(s * .62, 1.45, 0), .014, '#9aa0a2'); k.tube(V(-.64, 1.45, 0), V(.64, 1.45, 0), .014, '#9aa0a2'); for (let i = 0; i < 15; i++) { const x = -.55 + i * .078, l = .6 + r() * .35; k.box(.035, l, .42, x, 1.38 - l / 2, 0, O[r() * 7 | 0], 0, (r() - .5) * .2).box(.03, .12, .24, x, 1.38, 0, O[r() * 7 | 0]); } K.stange = k.done(); }
   { const k = new Kit(.7); for (const [x, c] of [[-.7, '#20262a'], [0, '#8a6a1c'], [.7, '#24508a']]) { k.box(.58, .95, .6, x, .58, 0, '#25282a').box(.62, .07, .68, x, 1.09, 0, c, -.06); for (const s of [-1, 1]) k.tube(V(x + s * .22, .1, -.25), V(x + s * .28, .1, -.25), .1, '#111'); } K.muell = k.done(); }
-  for (const k in on) scatter(scene, K[k], mat, on[k], { kisten: 80, eimerblumen: 80, stange: 80, muell: 60, tisch: 90, buegel: 90, poller: 90, bank: 120, lampe: 320, ampel: 260 }[k] ?? 160);
-  ['#1f4e79', '#8c1d18', '#1d1f21', '#5d7a66'].forEach((c, i) => scatter(scene, parkedBike(c), mat, bikes[i], 95));
-  { const bulb = new THREE.MeshBasicNodeMaterial(); bulb.colorNode = vec3(1, .74, .42).mul(night.mul(7).add(.62)); scatter(scene, new THREE.SphereGeometry(.18, 16, 10).scale(1, .75, 1).translate(0, 4.815, .87), isStill(bulb), on.lampe ?? [], 420); }
-  return { solid, street: on.lampe ?? [], lamps: on.ampel ?? [], tables: on.tisch ?? [], stops: [...on.halte.map(([x, , z]) => [x, -z, 5, 5]), ...on.ampel.map(([x, , z], i) => [x, -z, i % 3 ? 0 : 2, 1.6])], count: { ...Object.fromEntries(Object.entries(on).map(([k, l]) => [k, l.length])), raeder: bikes.flat().length } };
+  const bulb = new THREE.MeshBasicNodeMaterial(); bulb.colorNode = vec3(1, .74, .42).mul(night.mul(7).add(.62));
+  K.oberleitung = new Kit(.7).tube(V(0, 0, 0), V(0, 7.4, 0), .1, '#4b5a52', .07).tube(V(0, 0, 0), V(0, .5, 0), .14, '#4b5a52').done();
+  const scooter = c => { const k = new Kit(.6); return k.box(.15, .05, .62, 0, .13, 0, '#202326').box(.13, .01, .5, 0, .158, 0, c).tube(V(0, .12, .33), V(0, 1.08, .22), .024, c).tube(V(-.24, 1.1, .2), V(.24, 1.1, .2), .015, '#17181a').add(new THREE.CylinderGeometry(.11, .11, .05, 14).rotateZ(Math.PI / 2).translate(0, .11, .37), '#101112').add(new THREE.CylinderGeometry(.11, .11, .05, 14).rotateZ(Math.PI / 2).translate(0, .11, -.36), '#101112').done(); };
+  K.roller0 = scooter('#2fae5f'); K.roller1 = scooter('#e3512b'); K.roller2 = scooter('#17b6b0');
+  // a U for the underground: blue cube on a post, stairs behind a stone wall
+  K.ubahn = new Kit().tube(V(0, 0, 0), V(0, 3.5, 0), .05, '#3b4246').box(.72, .72, .16, 0, 3.7, 0, '#0b4fa3').box(.1, .42, .18, -.17, 3.74, 0, '#f4f4f0').box(.1, .42, .18, .17, 3.74, 0, '#f4f4f0').box(.44, .1, .18, 0, 3.53, 0, '#f4f4f0').box(.22, 1.0, 4.4, 1.1, .5, -2.4, '#8f8a80').box(.22, 1.0, 4.4, -1.1, .5, -2.4, '#8f8a80').box(2.4, 1.0, .22, 0, .5, -4.6, '#8f8a80').box(2, .02, 4.2, 0, .03, -2.4, '#17181a').done();
+  return { K, mat: isStill(kitMaterial()), bikes: ['#1f4e79', '#8c1d18', '#1d1f21', '#5d7a66'].map(c => parkedBike(c)), bulb: [new THREE.SphereGeometry(.18, 16, 10).scale(1, .75, 1).translate(0, 4.815, .87), isStill(bulb)] };
 }

@@ -1,10 +1,11 @@
+import { asset } from './tex.js';
 import * as THREE from 'three/webgpu';
 import { attribute, cos, cross, dFdx, dFdy, float, floor, max, mix, mod, normalize, positionView, sin, smoothstep, step, texture, transformNormalToView, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { moving } from './kit.js';
 
 // Real people: Microsoft Rocketbox avatars (MIT), prepared by scripts/build_people.mjs.
 // All movements are ready-made joint tables in one texture; every person only knows which row to read.
-export async function loadFigures(url = '/people/') {
+export async function loadFigures(url = asset('people/')) {
   const get = f => fetch(url + f), pic = async (f, srgb) => { const t = await new THREE.TextureLoader().loadAsync(url + f); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; };
   const [meta, body, moves, skinT, headT, hairT, normT] = await Promise.all([get('people.json').then(r => r.json()), get('body.bin').then(r => r.arrayBuffer()), get('moves.bin').then(r => r.arrayBuffer()), pic('body.jpg', true), pic('head.jpg', true), pic('hair.webp', true), pic('normal.jpg')]);
   const W = meta.bones * 3, H = meta.frames * meta.people.length, joints = new THREE.DataTexture(new Uint16Array(moves), W, H, THREE.RGBAFormat, THREE.HalfFloatType); joints.minFilter = joints.magFilter = THREE.LinearFilter; joints.needsUpdate = true;

@@ -1,8 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, step, float, mix, mx_noise_float, normalMap, positionLocal, positionWorld, sin, texture, time, uv, vec2, vec3 } from 'three/tsl';
-import { tex } from './tex.js';
-import { rng } from './facade.js';
-import { isStill, Slots, setCount, instanced } from './kit.js';
+import { asset, tex } from './tex.js';
+import { rng } from './random.js';
+import { isStill } from './kit.js';
 import { night, sunWay } from './night.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0);
@@ -52,7 +52,7 @@ function leaves({ twigs, r }, per, size) {
 
 // Four sprays of real leaves, cut from the photo scan and laid along a twig.
 async function sprays() {
-  const load = s => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.src = `/tex/${s}.jpg`; }), [col, al] = await Promise.all([load('leaf_c'), load('leaf_a')]), S = col.width;
+  const load = s => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.src = asset(`tex/${s}.jpg`); }), [col, al] = await Promise.all([load('leaf_c'), load('leaf_a')]), S = col.width;
   const cut = document.createElement('canvas'); cut.width = cut.height = S; const x = cut.getContext('2d', { willReadFrequently: true });
   x.drawImage(al, 0, 0); const m = x.getImageData(0, 0, S, S).data; x.drawImage(col, 0, 0); const q = x.getImageData(0, 0, S, S);
   for (let i = 0; i < q.data.length; i += 4) { const l = (q.data[i] + q.data[i + 1]) / 2; q.data[i] = q.data[i + 1] = q.data[i + 2] = Math.min(255, l * 1.15); q.data[i + 3] = m[i]; } x.putImageData(q, 0, 0);
@@ -66,7 +66,17 @@ async function sprays() {
 const KIND = { Tilia: 0, Acer: 1, Aesculus: 2, Platanus: 3, Robinia: 4, Populus: 4, Fraxinus: 4 };
 const TONE = [['#dba820', '#8f9430'], ['#dc9a24', '#c4581c'], ['#b8762a', '#8a7a30'], ['#cfa03a', '#808a3c'], ['#dcc040', '#93a340'], ['#c79c30', '#86883a']].map(p => p.map(c => new THREE.Color(c)));
 
-export async function buildTrees(world, ground, scene, F) {
+export const treeKind = genus => KIND[genus] ?? 5;
+// Where trees, tree pits and single fallen leaves are in one square.
+export function treeData(world, ground, F) {
+  const kinds = [[], [], [], [], [], []], pit = [], solid = [], fall = [], M = new THREE.Matrix4(), Q = new THREE.Quaternion();
+  world.trees.forEach(t => { const [x, y] = t.p, r = rng('t' + x + ',' + y), h = THREE.MathUtils.clamp(t.h || 9, 4, 24), c = THREE.MathUtils.clamp(t.c || h * .6, 2.5, 15), on = F.roadAt(x, y) > 0; if (F.wet(x, y) || F.roadAt(x, y) < -2.2 || F.wallAt(x, y) < -.5) return; const s = V(c / 7, h / 10, c / 7);
+    kinds[treeKind(t.g)].push({ m: new THREE.Matrix4().compose(V(x, ground(x, y) + (on ? .1 : 0), -y), Q.setFromAxisAngle(UP, r() * 6.28), s) }); solid.push([x, y, Math.max(.16, Math.min(.5, (t.u || 70) / 628))]); if (on && F.roadAt(x, y) < 6 && !F.landAt(x, y)[0]) { const [a, b] = F.dirAt(x, y); pit.push({ m: M.makeRotationY(Math.atan2(b, a)).setPosition(x, ground(x, y) + .145, -y).clone() }); } });
+  const r = rng('laub' + world.key), E = new THREE.Euler(), one = V(1, 1, 1), st = world.trees.filter(t => Math.abs(F.roadAt(...t.p)) < 9), N = Math.min(2600, st.length * 45); for (let g = 0; fall.length < N && g < N * 4; g++) { const t = st[r() * st.length | 0], a = r() * 6.28, d = Math.sqrt(r()) * 7.5, x = t.p[0] + Math.cos(a) * d, y = t.p[1] + Math.sin(a) * d, e = F.roadAt(x, y); if ((e < -4 && r() < .7) || F.wet(x, y) || F.wallAt(x, y) < .1) continue; E.set((r() - .5) * .7, r() * 6.28, (r() - .5) * .7); const s = .7 + r() * .8; fall.push({ m: new THREE.Matrix4().compose(V(x, ground(x, y) + (e > 0 ? .15 : .025), -y), Q.setFromEuler(E), one.set(s, s, s)), c: new THREE.Color(['#d9a11c', '#c9871d', '#b5651d', '#e0b93a', '#8d6a2a'][r() * 5 | 0]).multiplyScalar(.6 + r() * .5) }); }
+  return { kinds, pit, fall, solid };
+}
+// Six kinds of tree, each in full and light, and what lies below them.
+export async function treeKits() {
   const map = await sprays(), spec = [{ spread: .85, sparse: .95 }, { spread: 1, sparse: .85 }, { spread: 1.05, sparse: .9 }, { spread: 1.1, sparse: .75 }, { spread: .75, sparse: .8, up: .5 }, { spread: .8, sparse: .85 }];
   const bark = new THREE.MeshStandardNodeMaterial({ roughness: .95 }); bark.colorNode = texture(tex('bark_c'), uv().mul(vec2(1, 1))).rgb.mul(.55).mul(float(1).add(mx_noise_float(positionWorld.mul(1.5)).mul(.2))); bark.normalNode = normalMap(texture(tex('bark_n'), uv()), vec2(1.2));
   const kinds = spec.map((s, i) => {
@@ -75,29 +85,9 @@ export async function buildTrees(world, ground, scene, F) {
     const patch = mx_noise_float(positionWorld.mul(.35)).mul(.5).add(tone.x).clamp(0, 1), col = mix(vec3(a.r, a.g, a.b), vec3(b.r, b.g, b.b), patch.pow(1.6));
     m.colorNode = col.mul(px.r.mul(1.25)).mul(tone.y); const P = positionWorld, bare = sin(P.x.mul(.23).add(sin(P.z.mul(.17)).mul(2))).mul(sin(P.z.mul(.27).add(1.3))).mul(.2).add(sin(P.x.mul(2.3).add(P.y.mul(1.7))).mul(sin(P.z.mul(2.1).sub(P.y.mul(1.9)))).mul(.14)).add(.86) /* plain waves: this runs for every pixel of every leaf */, back = positionWorld.sub(cameraPosition).normalize().dot(sunWay).max(0).pow(4); m.opacityNode = px.a.mul(step(tone.z, bare)); m.emissiveNode = col.mul(px.r).mul(back.mul(1.1).add(.17)).mul(night.mul(-.97).add(1)); // light through the leaves
     const p = positionLocal; m.positionNode = p.add(vec3(sin(time.mul(1.7).add(p.x.mul(.8)).add(p.y)), sin(time.mul(2.3).add(p.z)).mul(.5), sin(time.mul(1.4).add(p.z.mul(.7)))).mul(.022));
-    return { near, far, m, list: [] };
+    isStill(m); isStill(bark); return { near, far, m };
   });
-  const pit = [];
-  world.trees.forEach((t, i) => {
-    const r = rng('t' + i), h = THREE.MathUtils.clamp(t.h || 9, 4, 24), c = THREE.MathUtils.clamp(t.c || h * .6, 2.5, 15), k = kinds[KIND[t.g] ?? 5], [x, y] = t.p, on = F.roadAt(x, y) > 0;
-    const s = V(c / 7, h / 10, c / 7);
-    k.list.push({ m: new THREE.Matrix4().compose(V(x, ground(x, y) + (on ? .1 : 0), -y), new THREE.Quaternion().setFromAxisAngle(UP, r() * 6.28), s), x, z: -y });
-    if (on && F.roadAt(x, y) < 6) pit.push([x, y]);
-  });
-  const make = (g, m, n, cast) => { isStill(m); const o = instanced(g, m, Math.max(2, n)); o.castShadow = cast; o.receiveShadow = true; o.frustumCulled = false; setCount(o, 0); scene.add(o); return o; };
-  for (const k of kinds) { const all = new Float32Array(Math.max(2, k.list.length) * 16); k.list.forEach((t, i) => t.m.toArray(all, i * 16)); [k.n, k.f] = [k.near, k.far].map(l => { const o = l.map((g, i) => make(g, i ? k.m : bark, k.list.length, true)); o[1].instanceMatrix = o[0].instanceMatrix; return new Slots(o, [[o[0].instanceMatrix, 16, all]]); }); }
-  let last = null; const look = new THREE.Vector3();
-  const lod = cam => { // nearby trees in full, distant ones light, none behind the camera
-    cam.getWorldDirection(look); const e = cam.position; if (last && last[0].distanceTo(e) < 3 && last[1].dot(look) > .985) return; last = [e.clone(), look.clone()];
-    for (const k of kinds) { const a = [], b = []; k.list.forEach((t, i) => { const dx = t.x - e.x, dz = t.z - e.z, d = Math.hypot(dx, dz); if (d > 420 || (d > 45 && dx * look.x + dz * look.z < -10)) return; (d < 48 ? a : b).push(i); }); k.n.show(a); k.f.show(b); }
-  };
-
-  // tree pits and single fallen leaves
   const pg = new THREE.PlaneGeometry(1.7, 1.7).rotateX(-Math.PI / 2), pm = new THREE.MeshStandardNodeMaterial({ roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); pm.colorNode = mix(texture(tex('soil_c'), uv()).rgb.mul(vec3(.42, .33, .24)), texture(tex('litter_c'), uv().mul(1.2)).rgb.mul(vec3(1, .85, .45)), texture(tex('litter_a'), uv().mul(1.2)).r.mul(.8));
-  const pits = instanced(pg, pm, pit.length), M = new THREE.Matrix4(); pit.forEach(([x, y], i) => { const [a, b] = F.dirAt(x, y); pits.setMatrixAt(i, M.makeRotationY(Math.atan2(b, a)).setPosition(x, ground(x, y) + .145, -y)); }); pits.receiveShadow = true; pits.computeBoundingSphere(); scene.add(pits);
-  const fg = new THREE.PlaneGeometry(.11, .13).rotateX(-Math.PI / 2), fm = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: .8 }), N = 15000, fall = instanced(fg, fm, N), r = rng('laub'), E = new THREE.Euler(), Q = new THREE.Quaternion(), one = V(1, 1, 1), cc = new THREE.Color(); fm.opacityNode = null;
-  let shape = new THREE.Shape(); shape.moveTo(0, -.065); shape.quadraticCurveTo(.075, -.02, 0, .075); shape.quadraticCurveTo(-.075, -.02, 0, -.065); fall.geometry = new THREE.ShapeGeometry(shape, 3).rotateX(-Math.PI / 2);
-  let n = 0; const st = world.trees.filter(t => Math.abs(F.roadAt(...t.p)) < 9); for (let g = 0; n < N && g < N * 4; g++) { const t = st[r() * st.length | 0], a = r() * 6.28, d = Math.sqrt(r()) * 7.5; let x = t.p[0] + Math.cos(a) * d, y = t.p[1] + Math.sin(a) * d; const e = F.roadAt(x, y); if (e < -4 && r() < .7) continue; const s = .7 + r() * .8; E.set((r() - .5) * .7, r() * 6.28, (r() - .5) * .7); fall.setMatrixAt(n, M.compose(V(x, ground(x, y) + (e > 0 ? .15 : .025), -y), Q.setFromEuler(E), one.setScalar(s))); fall.setColorAt(n++, cc.set(['#d9a11c', '#c9871d', '#b5651d', '#e0b93a', '#8d6a2a'][r() * 5 | 0]).multiplyScalar(.6 + r() * .5)); }
-  fall.count = n; fall.receiveShadow = true; fall.computeBoundingSphere(); scene.add(fall);
-  return { lod, count: world.trees.length, solid: world.trees.map(t => [...t.p, Math.max(.16, Math.min(.5, (t.u || 70) / 628))]) };
+  const shape = new THREE.Shape(); shape.moveTo(0, -.065); shape.quadraticCurveTo(.075, -.02, 0, .075); shape.quadraticCurveTo(-.075, -.02, 0, -.065);
+  return { kinds, bark, pit: [pg, isStill(pm)], fall: [new THREE.ShapeGeometry(shape, 3).rotateX(-Math.PI / 2), isStill(new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: .8 }))] };
 }

@@ -1,12 +1,12 @@
 {
   "name": "bikeberlin",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port 5199 --strictPort",
     "build": "vite build",
-    "data": "./scripts/fetch_data.sh && python3 scripts/build_world.py && python3 scripts/build_shops.py",
+    "data": "python3 scripts/fetch_ring.py && node scripts/build_city.mjs",
     "people": "./scripts/fetch_people.sh && node scripts/build_people.mjs"
   },
   "dependencies": {

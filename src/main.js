@@ -4,13 +4,10 @@ import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
-import { makeGround } from './geo.js';
-import { buildHouses } from './facade.js';
-import { buildStreets, makeField } from './street.js';
+import { makeCity } from './city.js';
 import { buildViaduct } from './viaduct.js';
-import { buildTrees } from './trees.js';
-import { buildCars } from './cars.js';
-import { buildFurniture } from './furniture.js';
+import { asset } from './tex.js';
+import { groundFrom, loadHeights } from './land.js';
 import { isStill, trackCamera, updatePools } from './kit.js';
 import { loadFigures } from './figures.js';
 import { buildPeople } from './people.js';
@@ -22,7 +19,8 @@ import { makeRide } from './ride.js';
 import { buildTownLight, night, nightDome, sunWay } from './night.js';
 
 const bar = v => { const e = document.getElementById('bar'); if (e) e.style.transform = `scaleX(${v})`; }; bar(.05);
-const renderer = new THREE.WebGPURenderer({ antialias: false });
+const card = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null), room = card?.limits.maxSampledTexturesPerShaderStage ?? 16; // the street needs a few more pictures at once than the bare minimum
+const renderer = new THREE.WebGPURenderer({ antialias: false, powerPreference: 'high-performance', requiredLimits: card ? { maxSampledTexturesPerShaderStage: Math.min(room, 24) } : {} });
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = .62;
 renderer.shadowMap.enabled = true;
@@ -62,24 +60,10 @@ Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 130, bottom: -13
 sun.shadow.bias = -.0004; sun.shadow.normalBias = .06;
 scene.add(sun, sun.target);
 
-const world = await fetch('/world/world.json').then(r => r.json());
-world.shops = await fetch('/world/shops.json').then(r => r.json());
-const ground = makeGround(world.buildings);
-
-const viaduct = buildViaduct(world, ground, scene);
-world.buildings = world.buildings.filter(b => !viaduct.clear(b));
-const houses = buildHouses(world, ground, scene);
-
-bar(.2); await new Promise(r => setTimeout(r));
-const field = makeField(world);
-const { lines } = buildStreets(world, ground, scene, field);
-const trees = await buildTrees(world, ground, scene, field);
-const cars = buildCars(world, ground, scene, field, lines);
-const furniture = buildFurniture(world, ground, scene, field, houses.props);
-
-furniture.solid.push(...houses.solid);
-const berlin = buildBerlin({ world, ground, scene, F: field, lines, viaduct, solids: [...trees.solid, ...furniture.solid, ...viaduct.solid] });
-furniture.solid.push(...berlin.solid); furniture.stops.push(...berlin.stops); houses.glow.push(...berlin.glow);
+const query = new URLSearchParams(location.search), still = query.has('view') || query.has('bench'), at = (query.get('at') ?? '').split(',').map(Number), start = at.length === 2 && at.every(Number.isFinite) ? at : [-94.6, -183];
+const metro = await fetch(asset('city/u2.json')).then(r => r.json()), { ground: spec } = await fetch(asset('city/index.json')).then(r => r.json());
+const viaduct = buildViaduct(metro, groundFrom(spec, await loadHeights(asset('city/ground.bin'))), scene); bar(.08);
+const city = await makeCity({ renderer, scene, solids: viaduct.solid, start }), { ground, F: field } = city; bar(.14);
 
 // Fixed views, so every step is compared from the same spot: [eye x, y, height, look x, y, height]
 const VIEWS = {
@@ -104,7 +88,7 @@ function sunAt(x, y) { sx.set(0, 1, 0).cross(sunDir).normalize(); sy.copy(sunDir
   const t = new THREE.Vector3(x, 0, -y), u = Math.round(t.dot(sx) / texel) * texel, v = Math.round(t.dot(sy) / texel) * texel;
   sun.target.position.copy(sx).multiplyScalar(u).addScaledVector(sy, v).addScaledVector(sunDir, t.dot(sunDir)); sun.position.copy(sun.target.position).addScaledVector(sunDir, 350);
 }
-const town = buildTownLight({ scene, ground, F: field, lamps: furniture.street, glow: houses.glow, under: viaduct.under });
+const town = buildTownLight({ scene, ground, near: city.maps.near, spill: city.maps.spill, SPAN: city.SPAN, under: viaduct.under });
 // Three times of day. The surroundings that things mirror are drawn once for each.
 const TIMES = [{ name: 'Nachmittag', at: [63, -38], sun: 0xffd9a6, power: 8.5, env: .74, fog: 0xaec2d6, thick: .0013, night: 0, expo: .62, walls: [3.1, 3, 2.85], floor: [1, .93, .84] },
   { name: 'Abend', at: [83.5, -62], sun: 0xff9a52, power: 5.2, env: .5, fog: 0xc9a892, thick: .0019, night: .42, expo: .78, walls: [2.1, 1.5, 1.15], floor: [.5, .43, .4] },
@@ -114,17 +98,23 @@ function setTime(i) {
   const t = TIMES[time = i]; sunDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(t.at[0]), THREE.MathUtils.degToRad(t.at[1])); if (i < 2) sky.sunPosition.value.copy(sunDir); sky.visible = i < 2; dome.visible = i === 2; mirror[0].setRGB(...t.walls); mirror[1].setRGB(...t.floor);
   if (!envs[i]) { skyScene.add(sky, dome); envs[i] = pmrem.fromScene(skyScene).texture; } scene.add(sky, dome); scene.environment = envs[i]; scene.environmentIntensity = t.env; scene.fog.color.set(t.fog); scene.fog.density = t.thick; sun.color.set(t.sun); sun.intensity = t.power; night.value = t.night; sunWay.value.copy(sunDir); renderer.toneMappingExposure = t.expo; sunAt(ride?.state.x ?? camera.position.x, ride?.state.y ?? -camera.position.z);
 }
-bar(.28); await new Promise(r => setTimeout(r));
-const people = buildPeople({ figures: await loadFigures(), world, ground, scene, F: field, lines, solids: [...trees.solid, ...furniture.solid, ...viaduct.solid], tables: furniture.tables, stops: furniture.stops });
-const traffic = buildTraffic({ world, ground, scene, F: field, people, lamps: furniture.lamps });
-people.fleet = traffic.all;
-const birds = buildBirds({ ground, F: field, scene, solids: [...trees.solid, ...furniture.solid, ...viaduct.solid], places: [...furniture.tables.filter((t, i) => i % 23 === 4).map(([x, , z]) => [x + 1.6, -z + 1.2]), [-41, -92], [-9, -34], [-6, -118], [6, 40], [-70, -131]].filter(([x, y]) => field.wallAt(x, y) > .9 && field.roadAt(x, y) > .3).slice(0, 11) });
-const query = new URLSearchParams(location.search), still = query.has('view') || query.has('bench');
-const ride = still ? null : makeRide({ world, ground, scene, camera, F: field, sunAt, people, solids: { cars: cars.solid, moving: traffic.boxes, round: [...trees.solid, ...furniture.solid, ...viaduct.solid] } });
-const sound = makeSound({ F: field, viaduct, traffic, people, trees });
+const people = buildPeople({ figures: await loadFigures(), ground, scene, F: field }); bar(.2);
+const traffic = buildTraffic({ ground, scene, F: field, people, city }); people.fleet = traffic.all;
+city.on((k, t) => people.addTile(k, t), k => people.dropTile(k));
+const birds = buildBirds({ ground, F: field, scene, solids: (x, y) => city.nearTiles(x, y, 12).flatMap(t => t.near.round.filter(q => Math.hypot(q[0] - x, q[1] - y) < 12)), spots: () => city.nearTiles(undefined, undefined, 160).flatMap(t => [...t.near.tables.filter((q, i) => i % 7 === 3).map(([x, , z]) => [x + 1.6, 1.2 - z]), ...t.near.walk.walks.map(w => [w.A[0] - w.uy * 2.4, w.A[1] + w.ux * 2.4])]) });
+const curtain = document.getElementById('msg'), note = document.getElementById('note');
+// waits until the squares around a spot are built
+const settled = async (x, y, d, from = 0, to = 1) => { const t0 = performance.now(); for (;;) { city.update(x, y, 14); bar(from + (to - from) * city.progress(d)); if (city.ready(d) || performance.now() - t0 > 40000) return; await new Promise(r => setTimeout(r, 4)); } };
+const jump = async (x, y) => { curtain.style.display = 'grid'; note.textContent = city.district(x, y) + ' wird aufgebaut'; bar(0); await new Promise(r => setTimeout(r, 30)); hold = true; await settled(x, y, 130); ride.settle(x, y); traffic.reset(); hold = false; for (let i = 0; i < 4; i++) await new Promise(r => requestAnimationFrame(r)); curtain.style.display = 'none'; };
+let hold = false;
+if (still) { const v = VIEWS[query.get('view')] ?? VIEWS.kreuzung; start[0] = v[0]; start[1] = v[1]; }
+await settled(start[0], start[1], 130, .2, .5);
+const berlin = buildBerlin({ ground, scene, F: field, viaduct, solids: [...city.nearTiles().flatMap(t => t.near.round)] }); city.extra.push(...berlin.solid);
+const ride = still ? null : makeRide({ city, ground, scene, camera, F: field, sunAt, people, moving: traffic.boxes, go: jump }); if (ride && query.has('at')) ride.settle(...start);
+const sound = makeSound({ F: field, viaduct, traffic, people, trees: { get solid() { return city.around(ride?.state.x ?? 0, ride?.state.y ?? 0).round; } } });
 setTime(Math.max(0, ['tag', 'abend', 'nacht'].indexOf(query.get('zeit')))); if (still) view(query.get('view'));
 addEventListener('keydown', e => { if (e.code !== 'KeyN' || e.repeat || e.metaKey || e.ctrlKey) return; const c = renderer.domElement; c.style.transition = 'opacity .35s'; c.style.opacity = 0; setTimeout(() => { setTime((time + 1) % 3); setTimeout(() => { c.style.opacity = 1; }, 120); }, 360); });
-window.__bb = { berlin, birds, setTime, night, houses: houses.stats, viaduct, ride, people, traffic, sound, trees, cars, furniture, view, renderer, scene, camera, sun, VIEWS };
+window.__bb = { city, jump, settled, berlin, birds, setTime, night, viaduct, ride, people, traffic, sound, view, renderer, scene, camera, sun, VIEWS };
 // Contact shadows, temporal smoothing, a little glow and film contrast
 const pipeline = new THREE.RenderPipeline(renderer), main = pass(scene, camera);
 let pixels = 620000; setScale = () => { const v = renderer.getDrawingBufferSize(new THREE.Vector2()); const k = Math.min(1, Math.max(.45, Math.sqrt(pixels / (v.x * v.y)))); main.setResolutionScale(k); small?.setResolutionScale(k); }; setScale();
@@ -151,8 +141,8 @@ pipeline.outputNode = vec4(saturation(mix(film.rgb, curve(film.rgb.clamp(0, 1)),
 { const own = new Set(); for (const g of [ride?.root, ...traffic.trams.flatMap(t => t.secs), viaduct.train].flat()) g?.traverse?.(o => own.add(o)); scene.traverse(o => { if (o.isMesh && !own.has(o) && !o.material.mrtNode && o.material.isNodeMaterial) isStill(o.material); if (o.isMesh && !own.has(o)) { o.matrixAutoUpdate = false; o.updateMatrix(); } }); }
 // Draw everything once behind the curtain, so no shader has to be built in the middle of the ride.
 { const was = []; scene.traverse(o => { if (!o.isMesh && !o.isInstancedMesh) return; was.push([o, o.visible, o.frustumCulled, o.count, o.geometry.instanceCount]); o.visible = true; o.frustumCulled = false; if (o.isInstancedMesh && o.count < 2) o.count = Math.min(2, o.instanceMatrix.count); if (o.geometry.isInstancedBufferGeometry && !o.geometry.instanceCount) o.geometry.instanceCount = 1; });
-  trackCamera(camera); const t0 = performance.now(), make = renderer.compileAsync.bind(renderer); renderer.compileAsync = (a, b, c) => make(a, b, c, e => { bar(.35 + .65 * e.loaded / e.total); }); await main.compileAsync(renderer); renderer.compileAsync = make; const t1 = performance.now(); pipeline.render(); window.__bb.start = [t0 | 0, t1 - t0 | 0, performance.now() - t1 | 0]; await renderer.backend.device?.queue.onSubmittedWorkDone?.(); for (const [o, v, f, c, n] of was) { o.visible = v; o.frustumCulled = f; if (o.isInstancedMesh) o.count = c; if (o.geometry.isInstancedBufferGeometry) o.geometry.instanceCount = n; } }
-document.getElementById('msg').remove();
+  trackCamera(camera); const t0 = performance.now(), make = renderer.compileAsync.bind(renderer); renderer.compileAsync = (a, b, c) => make(a, b, c, e => { bar(.5 + .5 * e.loaded / e.total); }); await main.compileAsync(renderer); renderer.compileAsync = make; const t1 = performance.now(); pipeline.render(); window.__bb.start = [t0 | 0, t1 - t0 | 0, performance.now() - t1 | 0]; await renderer.backend.device?.queue.onSubmittedWorkDone?.(); for (const [o, v, f, c, n] of was) { o.visible = v; o.frustumCulled = f; if (o.isInstancedMesh) o.count = c; if (o.geometry.isInstancedBufferGeometry) o.geometry.instanceCount = n; } }
+curtain.style.display = 'none'; window.__bb.go = true;
 let then = performance.now();
 // Sharpness follows the machine: fewer pixels when frames take too long, more when there is time to spare.
 const STEPS = [360000, 480000, 620000, 820000, 1100000]; let grade = 2, best = 4, times = [], calm = 0;
@@ -162,8 +152,9 @@ window.__bb.quality = (g, fix = true) => { grade = g; if (fix) calm = 1e9; pixel
 const prof = window.__bb.prof = {}, clock = (n, f) => { const t = performance.now(); f(); const d = performance.now() - t, p = prof[n] ??= [0, 0, 0]; p[0] += d; p[1]++; p[2] = Math.max(p[2], d); };
 renderer.setAnimationLoop(t => {
   const dt = Math.min(.05, Math.max(0, t - then) / 1000), now = t / 1000; steady(t - then); then = t;
-  clock('bahn', () => viaduct.update(now + 20)); clock('rad', () => ride?.step(dt)); clock('verkehr', () => traffic.update(dt, now, ride?.state, camera)); clock('leute', () => people.update(dt, now, camera)); clock('tauben', () => birds.update(dt, ride?.state, camera)); clock('ton', () => sound.update(dt, ride?.state, ride?.key, camera));
-  town.beams(ride?.state, traffic.all); trackCamera(camera); clock('haeuser', () => houses.lod(camera)); clock('baeume', () => trees.lod(camera)); clock('pools', () => updatePools(camera)); clock('bild', () => pipeline.render());
+  if (hold) return; clock('stadt', () => city.update(ride?.state.x ?? camera.position.x, ride?.state.y ?? -camera.position.z)); clock('bahn', () => viaduct.update(now + 20)); clock('rad', () => ride?.step(dt)); clock('verkehr', () => traffic.update(dt, now, ride?.state, camera)); clock('leute', () => people.update(dt, now, camera)); clock('tauben', () => birds.update(dt, ride?.state, camera)); clock('ton', () => sound.update(dt, ride?.state, ride?.key, camera));
+  sky.position.copy(camera.position); dome.position.copy(camera.position); sky.updateMatrix(); dome.updateMatrix();
+  town.beams(ride?.state, traffic.all); trackCamera(camera); clock('haeuser', () => city.lod(camera)); clock('pools', () => updatePools(camera)); clock('bild', () => pipeline.render());
 });
 
 if (location.search.includes('bench')) setTimeout(async () => {

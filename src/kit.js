@@ -21,12 +21,15 @@ export function trackCamera(cam) { cam.updateMatrixWorld(); lastVP.value.copy(no
 // A packed list of copies on the graphics card. When the view changes, only slots whose content changed are sent again.
 export class Slots {
   ids = []; constructor(meshes, buffers, size = 1) { this.meshes = meshes; this.buffers = buffers; this.size = size; } // buffers: [attribute, numbers per copy, everything there is]
-  write(i, id) { for (const [t, k, all] of this.buffers) { const n = k * this.size; t.array.set(all.subarray(id * n, id * n + n), i * n); t.addUpdateRange(i * n, n); t.needsUpdate = true; } }
+  dirty = []; write(i, id) { for (const [t, k, all] of this.buffers) { const n = k * this.size; t.array.set(all.subarray(id * n, id * n + n), i * n); } this.dirty.push(i); }
+  send() { // neighbouring slots travel together: thousands of tiny uploads would stall the picture
+    const d = this.dirty; if (!d.length) return; d.sort((a, b) => a - b); const runs = []; let a = d[0], b = a; for (const i of d) { if (i > b + 24) { runs.push([a, b]); a = i; } b = i; } runs.push([a, b]); d.length = 0;
+    for (const [t, k] of this.buffers) { const n = k * this.size; for (const [a, b] of runs) t.addUpdateRange(a * n, (b - a + 1) * n); t.needsUpdate = true; } }
   show(list) {
     const want = new Set(list), { ids } = this, holes = []; for (let i = ids.length - 1; i >= 0; i--) want.delete(ids[i]) || holes.push(i); // holes run from high to low
     for (const id of want) { const i = holes.length ? holes.pop() : ids.length; ids[i] = id; this.write(i, id); }
     for (const h of holes) { const last = ids.pop(); if (h < ids.length) { ids[h] = last; this.write(h, last); } }
-    const n = ids.length * this.size; for (const o of this.meshes) setCount(o, n); if (n < 2) { const [t, k] = this.buffers[0]; t.addUpdateRange(0, 2 * k); t.needsUpdate = true; }
+    this.send(); const n = ids.length * this.size; for (const o of this.meshes) setCount(o, n); if (n < 2) { const [t, k] = this.buffers[0]; t.addUpdateRange(0, 2 * k); t.needsUpdate = true; }
   }
 }
 // Many copies of a few shapes, one draw call per shape, holding only what is near and in view.
