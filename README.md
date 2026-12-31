@@ -22,7 +22,7 @@ Works best in Chrome on a computer with a decent graphics card. The first start 
 ## Plan
 
 - Better cars and landmarks
-- Recorded sounds of Berlin
+- Sounds recorded in Berlin itself (so far they are field recordings from France)
 - Smoother on slower computers
 
 ## Data sources

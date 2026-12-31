@@ -7,6 +7,7 @@
     "dev": "vite --port 5199 --strictPort",
     "build": "vite build",
     "data": "python3 scripts/fetch_ring.py && node scripts/build_city.mjs",
+    "sounds": "./scripts/fetch_sounds.sh && node scripts/build_sounds.mjs",
     "people": "./scripts/fetch_people.sh && node scripts/build_people.mjs"
   },
   "dependencies": {

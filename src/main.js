@@ -111,7 +111,7 @@ let idle = 0; let hold = false;
 if (still) { const v = VIEWS[query.get('view')] ?? VIEWS.kreuzung; start[0] = v[0]; start[1] = v[1]; }
 await settled(start[0], start[1], 130, .2, .5);
 const berlin = buildBerlin({ ground, scene, F: field, viaduct, solids: [...city.nearTiles().flatMap(t => t.near.round)] }); city.extra.push(...berlin.solid);
-const sound = makeSound({ F: field, viaduct, traffic, people, trees: { get solid() { return city.around(ride?.state.x ?? 0, ride?.state.y ?? 0).round; } } });
+const sound = makeSound({ F: field, viaduct, traffic, people, birds, dark: () => time === 2, trees: { get solid() { return city.around(ride?.state.x ?? 0, ride?.state.y ?? 0).round; } } });
 const times = { get name() { return TIMES[time].name; }, next: async () => { const c = renderer.domElement; c.style.transition = 'opacity .35s'; c.style.opacity = 0; await new Promise(r => setTimeout(r, 360)); setTime((time + 1) % 3); idle = 0; await new Promise(r => setTimeout(r, 120)); c.style.opacity = 1; } };
 const ride = still ? null : makeRide({ figure: await loadRider(), city, ground, scene, camera, F: field, sunAt, people, moving: traffic.boxes, go: jump, times, audio: sound, wake: () => { idle = 0; } }); if (ride && query.has('at')) ride.settle(...start);
 setTime(Math.max(0, ['tag', 'abend', 'nacht'].indexOf(query.get('zeit')))); if (still) view(query.get('view'));
