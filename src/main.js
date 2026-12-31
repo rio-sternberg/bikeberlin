@@ -14,6 +14,7 @@ import { buildFurniture } from './furniture.js';
 import { trackCamera, updatePools } from './kit.js';
 import { buildPeople } from './people.js';
 import { buildTraffic } from './traffic.js';
+import { buildBerlin } from './berlin.js';
 import { buildBirds } from './birds.js';
 import { makeSound } from './sound.js';
 import { makeRide } from './ride.js';
@@ -70,6 +71,9 @@ const trees = await buildTrees(world, ground, scene, field);
 const cars = buildCars(world, ground, scene, field, lines);
 const furniture = buildFurniture(world, ground, scene, field, houses.props);
 
+const berlin = buildBerlin({ world, ground, scene, F: field, lines, viaduct, solids: [...trees.solid, ...furniture.solid, ...viaduct.solid] });
+furniture.solid.push(...berlin.solid); furniture.stops.push(...berlin.stops); houses.glow.push(...berlin.glow);
+
 // Fixed views, so every step is compared from the same spot: [eye x, y, height, look x, y, height]
 const VIEWS = {
   kreuzung: [-14, -62, 1.7, 2, 60, 6],
@@ -112,7 +116,7 @@ const ride = still ? null : makeRide({ world, ground, scene, camera, F: field, s
 const sound = makeSound({ F: field, viaduct, traffic, people, trees });
 setTime(Math.max(0, ['tag', 'abend', 'nacht'].indexOf(query.get('zeit')))); if (still) view(query.get('view'));
 addEventListener('keydown', e => { if (e.code !== 'KeyN' || e.repeat || e.metaKey || e.ctrlKey) return; const c = renderer.domElement; c.style.transition = 'opacity .35s'; c.style.opacity = 0; setTimeout(() => { setTime((time + 1) % 3); setTimeout(() => { c.style.opacity = 1; }, 120); }, 360); });
-window.__bb = { birds, setTime, night, houses: houses.stats, viaduct, ride, people, traffic, sound, trees, cars, furniture, view, renderer, scene, camera, sun, VIEWS };
+window.__bb = { berlin, birds, setTime, night, houses: houses.stats, viaduct, ride, people, traffic, sound, trees, cars, furniture, view, renderer, scene, camera, sun, VIEWS };
 // Contact shadows, temporal smoothing, a little glow and film contrast
 const pipeline = new THREE.RenderPipeline(renderer), main = pass(scene, camera);
 setScale = () => { const v = renderer.getDrawingBufferSize(new THREE.Vector2()); const k = Math.min(1, Math.max(.45, Math.sqrt(620000 / (v.x * v.y)))); main.setResolutionScale(k); small?.setResolutionScale(k); }; setScale();
